@@ -8,6 +8,7 @@ import {
   $createTextNode,
   $getRoot,
   createEditor,
+  type ElementNode,
   type LexicalEditor,
 } from "lexical";
 import { EDITOR_NODES } from "../../editor/config";
@@ -422,6 +423,144 @@ describe("冲刺 S3b-2b：一页 ↔ 真编辑器的绑定", () => {
     expect(b.pendingDeferred).toBe(0);
     expect(cleared).toBe(1);
     b.dispose();
+  });
+
+  it("⑬m 合并前判『同块双改』：等 rev 不同内容 ⇒ 记冲突行 + **不合并**（保留本地、待并留下）", async () => {
+    // 两条**同源**血统（都从同一 base 派生）⇒ 不会撞血统护栏，只会走块比较。
+    // ⚠️ 必须**带 `blockRev`**：缺 rev 的那一支按"判不了"处理（照常合并，见 ⑬n）。
+    const revDoc = (text: string) =>
+      JSON.stringify({
+        root: {
+          type: "root",
+          format: "",
+          indent: 0,
+          version: 1,
+          direction: null,
+          children: [
+            {
+              blockId: "blk-1",
+              blockRev: 2,
+              type: "paragraph",
+              version: 1,
+              format: "",
+              indent: 0,
+              direction: null,
+              children: [{ text, type: "text", version: 1 }],
+            },
+          ],
+        },
+      });
+    const base = openPageSession({ json: revDoc("第一段") });
+    const sBase = base.exportState();
+    base.dispose();
+    const a = openPageSession({ state: sBase });
+    const b = openPageSession({ state: sBase });
+    const setText = (session: typeof a, from: string, to: string) =>
+      session.edit(() => {
+        for (const n of $getRoot().getChildren()) {
+          if (n.getTextContent() === from) {
+            const t = (n as ElementNode).getFirstChild();
+            if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent(to);
+          }
+        }
+      });
+    setText(a, "第一段", "本地版");
+    setText(b, "第一段", "远端版");
+    const sLocal = a.exportState();
+    const sRemote = b.exportState();
+    a.dispose();
+    b.dispose();
+
+    const recorded: Array<{ blockId: string; reason: string; localJson?: string; remoteJson?: string }> = [];
+    let cleared = 0;
+    const store = new Map<string, Uint8Array>([["p1", sLocal]]);
+    const port = {
+      read: async (id: string) => store.get(id) ?? null,
+      save: async (id: string, s: Uint8Array) => {
+        store.set(id, s);
+        return null;
+      },
+      readPending: async () => [{ seq: 2, state: sRemote }],
+      clearPending: async () => {
+        cleared += 1;
+      },
+      recordBlockConflicts: async (
+        _id: string,
+        cs: Array<{ blockId: string; reason: string; localJson?: string; remoteJson?: string }>,
+      ) => {
+        recorded.push(...cs);
+      },
+    };
+    const e = appEditor(BASE);
+    const binding = await bindPageToEditorViaPort({
+      port,
+      pageId: "p1",
+      editor: e,
+      seedJson: BASE,
+      a1Enabled: true,
+    });
+    // ① 记了冲突（等 rev、内容不同）
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(recorded[0].reason).toBe("same-rev-different-content");
+    // ② **不合并**：待并留下、正文仍是本地那版
+    expect(binding.pendingDeferred).toBe(1);
+    expect(cleared).toBe(0);
+    expect(serialize(e)).toContain("本地版");
+    expect(serialize(e)).not.toContain("远端版");
+    binding.dispose();
+  });
+
+  it("⑬n **不许误报**：缺 blockRev（老客户端/夹具）⇒ 照常合并、不记冲突（否则每次正常同步都弹条）", async () => {
+    const base = openPageSession({ json: BASE });
+    const sBase = base.exportState();
+    base.dispose();
+    const a = openPageSession({ state: sBase });
+    const b = openPageSession({ state: sBase });
+    const setText = (session: typeof a, from: string, to: string) =>
+      session.edit(() => {
+        for (const n of $getRoot().getChildren()) {
+          if (n.getTextContent() === from) {
+            const t = (n as ElementNode).getFirstChild();
+            if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent(to);
+          }
+        }
+      });
+    setText(a, "第一段", "本地版");
+    setText(b, "第一段", "远端版");
+    const sLocal = a.exportState();
+    const sRemote = b.exportState();
+    a.dispose();
+    b.dispose();
+
+    let recorded = 0;
+    let cleared = 0;
+    const store = new Map<string, Uint8Array>([["p1", sLocal]]);
+    const port = {
+      read: async (id: string) => store.get(id) ?? null,
+      save: async (id: string, s: Uint8Array) => {
+        store.set(id, s);
+        return null;
+      },
+      readPending: async () => [{ seq: 2, state: sRemote }],
+      clearPending: async () => {
+        cleared += 1;
+      },
+      recordBlockConflicts: async () => {
+        recorded += 1;
+      },
+    };
+    const e = appEditor(BASE);
+    const binding = await bindPageToEditorViaPort({
+      port,
+      pageId: "p1",
+      editor: e,
+      seedJson: BASE,
+      a1Enabled: true,
+    });
+    expect(recorded).toBe(0); // 不记冲突
+    expect(binding.pendingDeferred).toBe(0); // 照常合并
+    expect(cleared).toBe(1); // 待并已清
+    binding.dispose();
   });
 
   it("⑭ 端口版（界面侧走 `api` 的那条路）：首开建一次并落盘；第二次**只载入**、不再建血统", async () => {

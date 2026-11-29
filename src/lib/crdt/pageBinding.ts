@@ -25,6 +25,7 @@ import {
   readContent,
   readPageCrdtState,
   recordLineageConflict,
+  mergeRemoteContent,
   writeContentProjection,
   writePageCrdtState,
   type ContentSql,
@@ -550,6 +551,12 @@ export interface PageStatePort {
   /** 合并完就清（不实现 ⇒ 什么都不做）。 */
   clearPending?(pageId: string): Promise<unknown>;
   /**
+   * ★ 2026-11-29（U4 缺口）：**界面侧判出的块级冲突落表**（CRDT 快捷路径用）。
+   *
+   * 不实现 ⇒ 冲突只留在内存里（warn 一次），界面不会弹条 —— 与接线前**逐字相同**。
+   */
+  recordBlockConflicts?(pageId: string, conflicts: ReadonlyArray<{ blockId: string; reason: string; localJson?: string; remoteJson?: string }>): Promise<unknown>;
+  /**
    * ★ 冲刺 §13.3 第 1 条（2026-09-23 第 49 轮）：**把状态投影写回落盘那一列**（＋派生）。
    *
    * 为什么要它：这一层的"打开页面"路径只写**状态**（`save`），而 `pages` 那一列是反链/插件/AI/导出
@@ -748,6 +755,40 @@ export async function bindPageToEditorViaPort(opts: {
         // A1 G0 kill switch：不合并；**保留待并项**（下次打开/重开开关还能并）。
         deferred += 1;
         continue;
+      }
+      // ⭐ **2026-11-29（U4 缺口，真机 U4-FINAL 实测）**：合并**前**先判"同块双改"。
+      //
+      // 现场：两台都从同一基线改了同一段 ⇒ Yjs 直接 `merge` 会"后写胜"，A 那版被**静默覆盖**，
+      //   既不落 `page_conflicts` 也不弹条（而内容级路径只在等 rev 时才报）。
+      // 口径：用**同一套块比较**（`mergeRemoteContent`，与内容级路径同一个纯函数）比两份投影；
+      //   `conflicted`（等 rev 不同内容 / 任一侧缺 rev）⇒ **记行 + 不合并**（保留待并），
+      //   交给现有裁决 UI（定位 / 留本地 / 用远端）。⛔ 不许在这里静默选边。
+      try {
+        const localProj = projectStateToJson(session.exportState());
+        const remoteProj = projectStateToJson(p.state);
+        const verdict = mergeRemoteContent(localProj, remoteProj);
+        // ⚠️ **只认"等 rev 不同内容"**：`missing-rev`（任一侧缺 `blockRev`，老客户端产物/夹具）判不了
+        //   "是并发还是本地只是旧了" ⇒ 若也报冲突，**每次正常同步都会弹条**（比静默更糟）。
+        //   缺 rev 的那一支与今天一致：照常合并（Yjs LWW）。
+        const realConflicts =
+          verdict.kind === "conflicted"
+            ? verdict.conflicts.filter((c) => c.reason === "same-rev-different-content")
+            : [];
+        if (realConflicts.length > 0) {
+          try {
+            await port.recordBlockConflicts?.(pageId, realConflicts);
+          } catch (e) {
+            console.warn("[crdt] 块级冲突落表失败（下一次打开这一页会再试）", e);
+          }
+          deferred += 1;
+          console.warn(
+            `[crdt] 同块双改 ⇒ 记冲突、**不合并**（保留本地，等用户裁决）page=${pageId} seq=${p.seq} 冲突 ${realConflicts.length} 处`,
+          );
+          continue;
+        }
+      } catch (e) {
+        // 比较本身失败（坏状态/坏 JSON）⇒ 退回旧行为（照旧合并），但**不静默**。
+        console.warn("[crdt] 合并前块比较失败（退回直接合并）page=" + pageId + " seq=" + p.seq, e);
       }
       try {
         session.merge(p.state);

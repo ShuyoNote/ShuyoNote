@@ -541,6 +541,19 @@ function PageCrdtBinding({
       // ★ §13.3 第 2 条（第 49 轮）：被拒的远端状态**当场留痕**（含对端那一版的投影快照）——
       //   判定"血统相不相关"只有这一侧做得了（要 Yjs），存到哪是平台的事；去重在存储那一层。
       recordLineageConflict: (args) => api.recordLineageConflict(args),
+      // ★ 2026-11-29（U4 缺口）：**CRDT 快捷路径判出的块级冲突**落表 ——
+      //   Yjs 直接合是"后写胜"，会把本地那版静默覆盖（真机 U4-FINAL 实测）；
+      //   这一层负责把"同块双改"交给同一张 `page_conflicts` 表 ⇒ 现有裁决 UI 原样可用。
+      recordBlockConflicts: (id, conflicts) =>
+        api.recordPageConflicts(
+          id,
+          conflicts.map((c) => ({
+            block_id: c.blockId,
+            reason: c.reason,
+            local_json: c.localJson ?? null,
+            remote_json: c.remoteJson ?? null,
+          })),
+        ),
     };
 
     // S9：**claim 端口**。问同步服务"这一页的首条血统归谁"：

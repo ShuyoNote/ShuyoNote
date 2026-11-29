@@ -1302,6 +1302,8 @@ pub fn run() {
             sync::mesh_ensure_defaults,
             // 阶段 1 · 冲突留痕与裁决（提示 UI 的两个入口；数据在本地表 `page_conflicts`）
             commands::list_page_conflicts,
+    commands::record_page_conflicts,
+
             commands::resolve_page_conflict,
             // 冲刺 §13.3 第 2 条（2026-09-23 第 49 轮）：**页级血统冲突**（记 / 读 / 裁决）。
             // ⚠️ 与上面那两条**不同族**：块级可逐块选一侧；页级是"两条独立血统撞上"（合不了）。

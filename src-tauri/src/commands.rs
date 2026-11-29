@@ -1546,6 +1546,48 @@ pub fn list_page_conflicts(
     crate::doc_content::unresolved_page_conflicts(&c, &page_id)
 }
 
+/// **界面侧判出的块级冲突**落表（2026-11-29，U4 缺口）。
+///
+/// 为什么需要它：块级冲突原先**只有**内容级应用路径会记（`doc_content::apply_remote_page`
+/// → `record_page_conflicts`）；而 CRDT 会话合并（Yjs，`bindPageToEditorViaPort`）是"后写胜"，
+/// 既不落表也不弹条 ⇒ 真机 U4-FINAL 实测：A 的「A-最终-2」被静默覆盖成 B 那版。
+/// 本命令让**界面侧**（唯一有 Yjs 的那一侧）把判出的冲突用**同一张表、同一套字段**落下，
+/// 界面复用现有裁决 UI（`list_page_conflicts` / `resolve_page_conflict`）。
+///
+/// ⚠️ 写入用的是**当前空间**的库（打开页面时它就是这一页所在的空间）。
+#[derive(serde::Deserialize)]
+pub struct RecordPageConflictArgs {
+    pub block_id: String,
+    pub reason: String,
+    pub local_json: Option<String>,
+    pub remote_json: Option<String>,
+}
+
+#[tauri::command]
+pub fn record_page_conflicts(
+    db: State<Db>,
+    page_id: String,
+    conflicts: Vec<RecordPageConflictArgs>,
+) -> Result<usize, String> {
+    let c = conn(&db);
+    let mut mapped: Vec<crate::doc_content::BlockConflict> = Vec::with_capacity(conflicts.len());
+    for cf in &conflicts {
+        let reason = match cf.reason.as_str() {
+            "same-rev-different-content" => crate::doc_content::ConflictReason::SameRevDifferentContent,
+            "missing-rev" => crate::doc_content::ConflictReason::MissingRev,
+            other => return Err(format!("reason 不认识：{other}")),
+        };
+        mapped.push(crate::doc_content::BlockConflict {
+            block_id: cf.block_id.clone(),
+            reason,
+            local_json: cf.local_json.clone(),
+            remote_json: cf.remote_json.clone(),
+        });
+    }
+    crate::doc_content::record_page_conflicts(&c, &page_id, &mapped)?;
+    Ok(mapped.len())
+}
+
 // =====================================================================================
 // 冲刺 §13.3 第 2 条（2026-09-23 第 49 轮）· **页级血统冲突**的三条命令
 //

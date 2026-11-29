@@ -908,6 +908,22 @@ export const api = {
   resolvePageConflict: (conflictId: string, choice: "local" | "remote") =>
     invoke("resolve_page_conflict", { conflictId, choice }),
   /**
+   * ★ 2026-11-29（U4 缺口）：**界面侧判出的块级冲突落表**。
+   *
+   * 块级冲突原先只有内容级应用路径会记；CRDT 会话合并（Yjs）是"后写胜" ⇒ 两台同时改同一段
+   * 会被**静默覆盖**（真机 U4-FINAL 实测）。这条命令让唯一有 Yjs 的那一侧把冲突交给同一张表，
+   * 于是现有裁决 UI（`listPageConflicts` / `resolvePageConflict`）原样可用。
+   */
+  recordPageConflicts: (
+    pageId: string,
+    conflicts: Array<{
+      block_id: string;
+      reason: string;
+      local_json?: string | null;
+      remote_json?: string | null;
+    }>,
+  ) => invoke("record_page_conflicts", { pageId, conflicts }),
+  /**
    * ★ 冲刺 §13.3 第 2 条（2026-09-23 第 49 轮）：**页级血统冲突**（记 / 读 / 裁）。
    *
    * 与块级那两条**不同族**：块级可逐块选一侧；这里撞上的是**两条独立血统** ——
