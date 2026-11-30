@@ -1,7 +1,7 @@
 # U4 缺口：CRDT 快捷路径上的「同块双改」是**静默 LWW**（内容级路径才是可见/可裁决的）
 
-状态：待做（已知缺口，2.1.17 发布说明中标"部分验证"）
-证据：`_workspace/notes/2026-11-26-u4-precheck-empty-crdt-clobbers-content.md` §11；本文件 §2 的真机读数
+状态：**已完成（2026-11-30 17:45 真机验通）**
+证据：`./2026-11-22-u3-u4-real-machine-sheets.md`（U4 操作单/前置）＋ 本文件 §7 的真机读数
 
 ## 1. 现象（2026-11-28 真机，U4-FINAL）
 
@@ -85,3 +85,32 @@ U4 标「**部分验证**」：
      · 有 `[merge] enter` 但没有 `BLOCK-CONFLICT` ⇒ 块比较判的是"不冲突"（要看去重后的 rev）
      · 有 `BLOCK-CONFLICT` 却没弹条 ⇒ 界面读 `page_conflicts` 的那条链断了
 ```
+
+## 7. ✅ 真机验通（2026-11-30 17:45）—— 连同两个子缺陷一起修掉
+
+```text
+页面：U4-FINAL-9（id 1136a8b6…）｜ A 侧 A-13、B 侧 B-13（两边都暂停自动轮，各自从同一基线改）
+A 侧证据（`%APPDATA%\cn.shuyo.shuyonote\mcp\apply.log`）：
+  [open] pending=1
+  [open] verdict=conflicted real=1
+  [open] BLOCK-CONFLICT n=1 … -> 不合并
+界面：弹「这一页有 1 处冲突」｜本地片段 A-13 ｜远端片段 B-13
+裁决：点「留本地」→ `[resolve] ok id=3606a700…`；库 resolved=17:45:25 / choice=local /
+      正文=A-13 / page_crdt_pending=0（那条 id 从 17:41 到 17:45 一直没变）
+```
+
+修掉的两个子缺陷（都是真机一步步逼出来的）：
+
+```text
+① **判据失效**：`blockRev` **不参与同步**（CRDT 状态投影里没有它）⇒ `mergeRemoteContent` 只能给
+   `missing-rev`，而它为避免误报被过滤 ⇒ 判据形同虚设 ⇒ 两段文字被 Yjs 拼接（`B-13A-13`）。
+   修法（`bdc26996`）：不依赖 rev —— 把远端并进本机得 merged，**merged 与两侧都不等** ⇒ 判并发同改；
+   判据 ⑬q（并发⇒报）/⑬r（正常更新⇒不报）。
+② **提示条点了没用**：桌面落表走 **Rust** `doc_content::record_page_conflicts`，它每次"删旧插新" ⇒ id 变；
+   而提示条手里是打开页面那次列出的 id ⇒ 点「留本地」报"冲突不存在或已裁决"。
+   修法（`f08e6eb5` TS ＋ `c387d2d4` Rust）：同一块已有未裁决行 ⇒ **就地 UPDATE、保留 id**。
+③ 顺带：`8db1fe9d` 把合并过程写成 `mcp/apply.log` 的 `[merge]/[open]` 行（否则上面两条都看不见）。
+```
+
+结论：**U4 的"同块并发修改可检测、可提示、可裁决"在 CRDT 路径上已真机验通**；
+内容级路径此前已验（PAIR-TEST-4）。两条路径都覆盖。
