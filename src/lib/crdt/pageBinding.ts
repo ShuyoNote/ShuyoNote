@@ -692,6 +692,7 @@ export async function bindPageToEditorViaPort(opts: {
   // ⇒ 冲突快照记的是 B2、用户看到"我发的是最新版，它按上一版算"。
   // 口径：`pending[0]` 必须是**最新**那条（没有本机状态时它就是基座；有本机状态时它先参与合并）。
   const pending = newestFirst((await port.readPending?.(pageId)) ?? []);
+  crdtLog(`[open] pending=${pending.length} page=${pageId}`);
 
   // ⭐ **2026-11-26（真机第二次复现，生产路径就是这一条）**：**空状态不许用来水合编辑器**。
   //
@@ -806,6 +807,7 @@ export async function bindPageToEditorViaPort(opts: {
       if (!a1Enabled) {
         // A1 G0 kill switch：不合并；**保留待并项**（下次打开/重开开关还能并）。
         deferred += 1;
+        crdtLog(`[open] defer(a1-off) seq=${p.seq} page=${pageId}`);
         continue;
       }
       // ⭐ **2026-11-29（U4 缺口，真机 U4-FINAL 实测）**：合并**前**先判"同块双改"。
@@ -826,7 +828,11 @@ export async function bindPageToEditorViaPort(opts: {
           verdict.kind === "conflicted"
             ? verdict.conflicts.filter((c) => c.reason === "same-rev-different-content")
             : [];
+        crdtLog(
+          `[open] verdict=${verdict.kind} real=${realConflicts.length} seq=${p.seq} page=${pageId}`,
+        );
         if (realConflicts.length > 0) {
+          crdtLog(`[open] BLOCK-CONFLICT n=${realConflicts.length} seq=${p.seq} page=${pageId} -> 不合并`);
           try {
             await port.recordBlockConflicts?.(pageId, realConflicts);
           } catch (e) {
@@ -843,6 +849,7 @@ export async function bindPageToEditorViaPort(opts: {
         console.warn("[crdt] 合并前块比较失败（退回直接合并）page=" + pageId + " seq=" + p.seq, e);
       }
       try {
+        crdtLog(`[open] do-merge seq=${p.seq} page=${pageId}`);
         session.merge(p.state);
       } catch (e) {
         deferred += 1;
