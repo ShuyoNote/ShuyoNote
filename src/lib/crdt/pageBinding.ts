@@ -25,6 +25,7 @@ import {
   readContent,
   readPageCrdtState,
   recordLineageConflict,
+  recordPageConflicts,
   mergeRemoteContent,
   writeContentProjection,
   writePageCrdtState,
@@ -219,6 +220,28 @@ export function localHasNoIndependentEdits(db: ContentSql, pageId: string, mine:
   }
 }
 
+/**
+ * 两份状态之间**只认"等 rev 不同内容"**的同块冲突（2026-11-30）。
+ *
+ * 为什么只认这一种：`missing-rev`（任一侧缺 `blockRev`）判不了"并发还是本地只是旧了"，
+ * 也报的话**每次正常同步都会弹条**（比静默更糟）⇒ 那一支照旧合并。
+ * 两处调用（拉取路径 `mergeRemotePageState` / 打开路径 `bindPageToEditorViaPort`）共用它。
+ */
+export function sameBlockConflicts(
+  mine: Uint8Array,
+  remote: Uint8Array,
+): Array<{ blockId: string; reason: "same-rev-different-content"; localJson?: string; remoteJson?: string }> {
+  try {
+    const verdict = mergeRemoteContent(projectStateToJson(mine), projectStateToJson(remote));
+    if (verdict.kind !== "conflicted") return [];
+    return verdict.conflicts
+      .filter((c) => c.reason === "same-rev-different-content")
+      .map((c) => ({ ...c, reason: "same-rev-different-content" as const }));
+  } catch {
+    return [];
+  }
+}
+
 /** 一份 CRDT 状态的正文串（投影再取文本；解不开 ⇒ null）。 */
 export function plainTextOfState(state: Uint8Array): string | null {
   try {
@@ -334,6 +357,8 @@ export interface MergedRemoteState {
   derivedStale: boolean;
   /** A1 G0：合并过程抛错 ⇒ **本机状态原样保留**（⛔ 不写坏、不丢）。 */
   mergeFailed?: boolean;
+  /** ⭐ 2026-11-30：**同块双改**（等 rev 不同内容）⇒ 已落 page_conflicts、未合并（远端那版留在待并）。 */
+  blockConflict?: boolean;
   /** A1 G0：开关关掉（kill switch）⇒ 不合并、保留本机（用于回滚）。 */
   disabled?: boolean;
   /** A1 G0：本机 CRDT 状态投影 ≠ 内容列（状态陈旧）⇒ 拒绝合并、保本机（⛔ 不覆盖新内容）。 */
@@ -499,6 +524,27 @@ export function mergeRemotePageState(
     return { adopted: false, state: mine, derivedStale: false, disabled: true };
   }
 
+  // ⭐ **2026-11-30（真机 U4-FINAL-5 抓到的漏口）**：**拉取路径也要做"同块双改"判定**。
+  //
+  // 现场：A1 开着时，合并发生在**拉取那一刻**（本函数，由 `main.tsx` 的 applier 调用），
+  //   而我原先只把判定加在"打开页面"那条路上（`bindPageToEditorViaPort`）⇒ pending 已被本函数消费，
+  //   打开时无待并状态 ⇒ 判定器没机会跑 ⇒ 两段文字被 Yjs **拼接**成「B-8A-8」，既不弹条也不落表。
+  // 口径（与打开路径**同一件事**，只认"等 rev 不同内容"）：判到冲突 ⇒ **落表 + 不合并**
+  //   （返回 adopted:false ⇒ 调用方把远端那版继续留在待并队列，界面用现有裁决 UI 处理）。
+  {
+    const realConflicts = sameBlockConflicts(mine, remote);
+    if (realConflicts.length > 0) {
+      try {
+        recordPageConflicts(db, pageId, realConflicts);
+      } catch (e) {
+        console.warn("[crdt] 块级冲突落表失败（拉取路径）page=" + pageId, e);
+      }
+      console.warn(
+        `[crdt] 同块双改（拉取路径）⇒ 记冲突、**不合并**：page=${pageId} 冲突 ${realConflicts.length} 处`,
+      );
+      return { adopted: false, state: mine, derivedStale: false, blockConflict: true };
+    }
+  }
   const session = openPageSession({ state: mine });
   try {
     session.merge(remote);

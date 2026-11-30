@@ -25,6 +25,8 @@ function fakeDb() {
   const contents = new Map<string, { title: string; content_json: string; content_text: string }>();
   // 本机**写过**的页（变更账里有一笔）—— 2026-11-28 让位判据用它
   const authored = new Set<string>();
+  // 2026-11-30：落表判据用（`recordPageConflicts` 会先 DELETE 同块未决、再 INSERT）
+  const conflicts: Array<Record<string, unknown>> = [];
   const db = {
     run(sql: string, params: unknown[]) {
       if (/INSERT INTO page_crdt/.test(sql)) {
@@ -33,6 +35,21 @@ function fakeDb() {
       }
       if (/DELETE FROM page_crdt/.test(sql)) {
         rows.delete(String(params[0]));
+        return;
+      }
+      if (/INSERT INTO page_conflicts/.test(sql)) {
+        conflicts.push({
+          blockId: String(params[2]),
+          reason: String(params[3]),
+          localJson: String(params[4]),
+          remoteJson: String(params[5]),
+        });
+        return;
+      }
+      if (/DELETE FROM page_conflicts/.test(sql)) {
+        const block = String(params[1]);
+        for (let i = conflicts.length - 1; i >= 0; i -= 1)
+          if (conflicts[i].blockId === block) conflicts.splice(i, 1);
         return;
       }
       // S6 起：合并（`mergeRemotePageState`）会给这一页打「待重建」标记 ⇒ 这个形状要认。
@@ -58,7 +75,7 @@ function fakeDb() {
       return [];
     },
   };
-  return { db: db as unknown as ContentSql, rows, contents, authored };
+  return { db: db as unknown as ContentSql, rows, contents, authored, conflicts };
 }
 
 function buildJson(build: (editor: LexicalEditor) => void): string {
@@ -561,6 +578,65 @@ describe("冲刺 S3b-2b：一页 ↔ 真编辑器的绑定", () => {
     expect(binding.pendingDeferred).toBe(0); // 照常合并
     expect(cleared).toBe(1); // 待并已清
     binding.dispose();
+  });
+
+  it("⑬o **拉取路径**也要判同块双改（真机 U4-FINAL-5：A1 开时合并发生在拉取那刻 ⇒ 文字被拼成 B-8A-8）", () => {
+    const { db, rows, contents, conflicts } = fakeDb();
+    const revDoc = (text: string) =>
+      JSON.stringify({
+        root: {
+          type: "root",
+          format: "",
+          indent: 0,
+          version: 1,
+          direction: null,
+          children: [
+            {
+              blockId: "blk-1",
+              blockRev: 2,
+              type: "paragraph",
+              version: 1,
+              format: "",
+              indent: 0,
+              direction: null,
+              children: [{ text, type: "text", version: 1 }],
+            },
+          ],
+        },
+      });
+    // 两条**同源**血统（都从同一 base 派生）⇒ 不会撞血统护栏，只会走块比较
+    const base = openPageSession({ json: revDoc("基") });
+    const sBase = base.exportState();
+    base.dispose();
+    const a = openPageSession({ state: sBase });
+    const b = openPageSession({ state: sBase });
+    const setText = (session: typeof a, from: string, to: string) =>
+      session.edit(() => {
+        for (const n of $getRoot().getChildren()) {
+          if (n.getTextContent() === from) {
+            const t = (n as ElementNode).getFirstChild();
+            if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent(to);
+          }
+        }
+      });
+    setText(a, "基", "A-8");
+    setText(b, "基", "B-8");
+    const mine = a.exportState();
+    const remote = b.exportState();
+    a.dispose();
+    b.dispose();
+
+    rows.set("p1", mine);
+    contents.set("p1", { title: "页", content_json: revDoc("A-8"), content_text: "A-8" });
+
+    const res = mergeRemotePageState(db, "p1", remote, Date.now(), true);
+
+    expect(res.blockConflict).toBe(true);
+    expect(res.adopted).toBe(false);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].reason).toBe("same-rev-different-content");
+    // 本机状态**原样保留**（没并、没写回）
+    expect(rows.get("p1")).toBe(mine);
   });
 
   it("⑭ 端口版（界面侧走 `api` 的那条路）：首开建一次并落盘；第二次**只载入**、不再建血统", async () => {
