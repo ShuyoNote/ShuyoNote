@@ -58,3 +58,30 @@ U4 标「**部分验证**」：
   · CRDT 快捷路径：**未覆盖**（本文件）
 发布说明里如实写这一条（"两台同时改同一段时，若走 CRDT 快捷合并，可能静默采用较新的一版"）。
 ```
+
+## 6. 2026-11-30 进展与**如实结论**
+
+```text
+已落地：
+  · 拉取路径也判同块双改（`e1f4da44`，判据 ⑬o）：判到 ⇒ 落 page_conflicts + 不合并（远端留待并）
+  · rev=0（未分配）不再被当成 missing-rev 放过（判据 ⑬p）
+  · 合并过程加**可读日志**（`8db1fe9d`）：TS 的 `crdtLog` → `api.mcpLogApplyResult` → `%APPDATA%\cn.shuyo.shuyonote\mcp\apply.log`
+    （`console.warn` 只进 WebView 控制台 ⇒ 真机排查时一条也看不到，这三轮就是这么盲的）
+
+真机三轮（同一页族，A/B 两边都暂停自动轮）**都未看到冲突条**：
+  ① U4-FINAL-5（B-8/A-8）⇒ 正文被**拼接**成 `B-8A-8`，`page_conflicts=0`
+  ② U4-FINAL-6（B-9/A-9）⇒ 拼接成 `A-9B-9`，`page_conflicts=0`
+  ③ U4-FINAL-7（B-10/A-10）⇒ **保留 A-10**、B-10 不见、`page_conflicts=0`、`pending=0`
+
+结论（⛔ 不写成"通过"）：
+  · "CRDT 路径同块双改可见"**真机未验证**；单测 ⑬m/⑬n/⑬o/⑬p 只证明**函数层面**成立。
+  · 三轮三种结局 ⇒ 合并**至少还有第三个入口**（很可能是 Rust `apply_remote_page`），
+    或 TS 侧被别的路径绕过；`crdtLog` 落地后，下一轮可**直接读出**是哪一条（不再盲测）。
+
+下一步（下一轮真机的判据就是日志）：
+  1) 复现一次 B-11/A-11
+  2) 读 `mcp/apply.log` 里该页的 `[merge] …` 行：
+     · 只有 `[open]` 没有 `[merge]` ⇒ 合并不在 TS（去 Rust 查）
+     · 有 `[merge] enter` 但没有 `BLOCK-CONFLICT` ⇒ 块比较判的是"不冲突"（要看去重后的 rev）
+     · 有 `BLOCK-CONFLICT` 却没弹条 ⇒ 界面读 `page_conflicts` 的那条链断了
+```
