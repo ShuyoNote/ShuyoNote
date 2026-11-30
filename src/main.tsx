@@ -11,6 +11,7 @@ import { installViewportInsets } from "./lib/viewportInsets";
 import { installBackBridge } from "./lib/overlayStack";
 import { setCrdtRemoteApplier } from "./lib/crdt/plane";
 import { setCrdtMergeLogSink } from "./lib/crdt/mergeLog";
+import { isDesktopPlatform } from "./lib/platform";
 import { api } from "./lib/api";
 import { mergeRemotePageState } from "./lib/crdt/pageBinding";
 import { a1AutoMergeEnabled } from "./lib/crdt/a1Gate";
@@ -39,9 +40,13 @@ installBackBridge();
 //    它在生产里另有正当入口（`pageBinding` ⇒ `openPageSession`），但少一条无谓的依赖线总是好的。
 // ⭐ 2026-11-30：把 CRDT 合并的**可读日志**接到磁盘（`mcp/apply.log`）——
 //   `console.warn` 只进 WebView 控制台，真机排查时一条都看不到（U4-FINAL-5/6/7 三轮就是这么盲的）。
-setCrdtMergeLogSink((line) => {
-  void api.mcpLogApplyResult("crdt " + line).catch(() => {});
-});
+// ⚠️ **只在有 Rust 内核的一侧接**（`isTauri`）：Web 平台**没有** `mcp_log_apply_result` 这个命令，
+//   无条件接会在浏览器里抛"未实现命令" —— 2026-11-30 CI 的 `check-web-build` 就是这么红的。
+if (isDesktopPlatform()) {
+  setCrdtMergeLogSink((line) => {
+    void api.mcpLogApplyResult("crdt " + line).catch(() => {});
+  });
+}
 setCrdtRemoteApplier((db, pageId, state) => {
   const res = mergeRemotePageState(db, pageId, state, Date.now(), a1AutoMergeEnabled() && spaceAutoMergeEnabled(db));
   // ★ S8：**血统冲突必须报出去**（不许静默）—— 那意味着这一页出现了两条互不相关的编辑历史：
