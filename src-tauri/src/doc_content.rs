@@ -1220,11 +1220,32 @@ pub fn record_page_conflicts(
 ) -> Result<(), String> {
     let now = crate::db::now_ms();
     for cf in conflicts {
-        c.execute(
-            "DELETE FROM page_conflicts WHERE page_id = ?1 AND block_id = ?2 AND resolved_at IS NULL",
-            params![page_id, cf.block_id],
-        )
-        .map_err(|e| e.to_string())?;
+        // ⭐ **2026-11-30（真机：点「留本地」一直报"冲突不存在或已裁决"）**：
+        //   同一个块已有**未裁决行** ⇒ **就地更新、保留 id**（⛔ 不再“删旧插新”）。
+        //   原先每次都换 id，而提示条手里是打开页面那次列出的 id ⇒ 点击必然"不存在"。
+        //   （TS 侧的同名逻辑改不到这里 —— 桌面落表走的是本函数。）
+        let existing: Option<(String, String, String)> = c
+            .query_row(
+                "SELECT id, local_json, remote_json FROM page_conflicts
+                 WHERE page_id = ?1 AND block_id = ?2 AND resolved_at IS NULL",
+                params![page_id, cf.block_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((id, old_local, old_remote)) = existing {
+            let local = cf.local_json.clone().unwrap_or_default();
+            let remote = cf.remote_json.clone().unwrap_or_default();
+            if old_local == local && old_remote == remote {
+                continue; // 完全一样 ⇒ 什么都不做（保留原 id）
+            }
+            c.execute(
+                "UPDATE page_conflicts SET reason = ?1, local_json = ?2, remote_json = ?3 WHERE id = ?4",
+                params![conflict_reason_str(cf.reason), local, remote, id],
+            )
+            .map_err(|e| e.to_string())?;
+            continue;
+        }
         c.execute(
             "INSERT INTO page_conflicts
                (id, page_id, block_id, reason, local_json, remote_json, detected_at, resolved_at, resolved_choice)

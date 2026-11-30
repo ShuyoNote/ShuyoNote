@@ -3,6 +3,7 @@ import { emitImportFinished, emitSyncCompleted } from "./pluginEvents";
 import type { WikiPageInput } from "./wikiExport";
 import { readEmbedConfig } from "./semanticEmbed";
 import { blobStore } from "./platform/blobStore";
+import { crdtLog } from "./crdt/mergeLog";
 import type { CommandMap, LanStatus, MeshConfigState, MeshPanelScope, MeshPanelSpaces, MeshUidConflict, MeshWatermarks, MeshRoundReport, MeshSyncAllReport, RelayStatus, SyncBudget, SyncCoreRoundReport, SyncCoreStatus, SyncCoreIpcStatus, SyncStreamStatus } from "./platform/commands";
 // Route every backend command through the platform executor so a future non-Tauri
 // shell can swap the bridge without touching the ~60 call sites below.
@@ -905,8 +906,19 @@ export const api = {
   setDeviceName: (name: string) => invoke("set_device_name", { name }),
   // ---- 阶段 1 · 冲突留痕与裁决（提示 UI 用这两个入口）----
   listPageConflicts: (pageId: string) => invoke("list_page_conflicts", { pageId }),
-  resolvePageConflict: (conflictId: string, choice: "local" | "remote") =>
-    invoke("resolve_page_conflict", { conflictId, choice }),
+  resolvePageConflict: async (conflictId: string, choice: "local" | "remote") => {
+    // ⭐ 2026-11-30：这条链一旦失败，界面只会说"冲突不存在或已裁决"（看不出传的是哪个 id）。
+    //   落一行到 apply.log：界面传的 id / 结果 / 错误，配合库里那一行就能一眼对上。
+    crdtLog(`[resolve] try id=${conflictId} choice=${choice}`);
+    try {
+      const r = await invoke("resolve_page_conflict", { conflictId, choice });
+      crdtLog(`[resolve] ok id=${conflictId}`);
+      return r;
+    } catch (e) {
+      crdtLog(`[resolve] FAIL id=${conflictId} err=${String(e)}`);
+      throw e;
+    }
+  },
   /**
    * ★ 2026-11-29（U4 缺口）：**界面侧判出的块级冲突落表**。
    *
