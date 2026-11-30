@@ -995,10 +995,29 @@ export type ConflictChoice = "local" | "remote";
  *
  * ⚠️ 表 `page_conflicts` 由平台 schema 建（桌面 `db.rs::migrate` / Web `sqliteStore.ts`），
  * 两边列名逐字一致。
+ *
+ * ⭐ **2026-11-30（真机：点「留本地」报"冲突不存在或已裁决"）**：本函数必须**幂等**。
+ *
+ * 现场：CRDT 路径的冲突会随"每次打开页面"重复报（pending 没被消费）⇒ 原先每报一次就
+ * **删旧行 + 插新行（新 id）** ⇒ 提示条上拿的是**旧 id** ⇒ 用户点按钮时那条已经不在了。
+ * 口径：同一页同一块，若已有"未裁决且 reason/两侧快照都相同"的行 ⇒ **什么都不做**（保留原 id）；
+ * 只有内容变了才replace。这样提示条的 id 在多次打开之间保持稳定。
  */
 export function recordPageConflicts(db: ContentSql, pageId: string, conflicts: readonly BlockConflict[]): void {
   const now = Date.now();
   for (const cf of conflicts) {
+    const existing = db.query<{ id: string; reason: string; local_json: string; remote_json: string }>(
+      "SELECT id, reason, local_json, remote_json FROM page_conflicts WHERE page_id = ? AND block_id = ? AND resolved_at IS NULL",
+      [pageId, cf.blockId],
+    )[0];
+    if (
+      existing &&
+      String(existing.reason) === String(cf.reason) &&
+      String(existing.local_json ?? "") === String(cf.localJson ?? "") &&
+      String(existing.remote_json ?? "") === String(cf.remoteJson ?? "")
+    ) {
+      continue; // 幂等：同一份冲突不重插（保留原 id，提示条才点得动）
+    }
     db.run("DELETE FROM page_conflicts WHERE page_id = ? AND block_id = ? AND resolved_at IS NULL", [
       pageId,
       cf.blockId,

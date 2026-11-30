@@ -583,6 +583,25 @@ describe("docContent 的冲突留痕与裁决（表 page_conflicts）", () => {
     expect(bodiesOf(readContent(db, "p1")!.json)).toEqual(["旧快照"]);
     expect(pageConflictsOf(db, "p1")).toEqual([]);
   });
+  it("★ 2026-11-30：重复记同一份冲突**不换 id**（提示条上的 id 才点得动）", async () => {
+    const db = await freshDb();
+    seedPage(db, "p1", { title: "页", json: doc(blk("b1", 3, "现状")), text: "" });
+    const cf = {
+      blockId: "b1",
+      reason: "same-rev-different-content" as const,
+      localJson: JSON.stringify(blk("b1", null, "A-13")),
+      remoteJson: JSON.stringify(blk("b1", null, "B-13")),
+    };
+    recordPageConflicts(db, "p1", [cf]);
+    const first = pageConflictsOf(db, "p1")[0].id;
+    recordPageConflicts(db, "p1", [cf]); // 同一份（模拟"再打开一次页面"）
+    const again = pageConflictsOf(db, "p1");
+    expect(again).toHaveLength(1);
+    expect(again[0].id).toBe(first);
+    // 内容变了才 replace（id 会变）
+    recordPageConflicts(db, "p1", [{ ...cf, remoteJson: JSON.stringify(blk("b1", null, "B-14")) }]);
+    expect(pageConflictsOf(db, "p1")[0].id).not.toBe(first);
+  });
   it("★ applyRemoteContent：冲突时**落表**且覆盖语义不变（仍用远端原样）", async () => {
     const db = await freshDb();
     const localJson = doc(blk("b1", 2, "我改的"));
