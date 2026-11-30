@@ -32,6 +32,7 @@ import {
   type ContentSql,
 } from "../docContent";
 import { openPageSession, projectStateToJson, type PageSession } from "./yDocBridge";
+import { crdtLog } from "./mergeLog";
 // S9：打开一页时"要不要建血统"的决策与 claim 端口（纯函数，四支都有判据）。
 import { claimVerdict, decideBootstrap, type PageClaimPort } from "./bootstrap";
 
@@ -424,7 +425,9 @@ export function mergeRemotePageState(
   now: number,
   enabled: boolean = true, // 直接调用者/判据默认按“允许合并”；生产调用方显式传 a1AutoMergeEnabled()
 ): MergedRemoteState {
+  crdtLog(`[merge] enter page=${pageId} a1=${enabled} remoteLen=${remote.length}`);
   const mine = readPageCrdtState(db, pageId);
+  crdtLog(`[merge] mine=${mine ? mine.length : "null"} page=${pageId}`);
   if (mine) {
     // ⭐ **2026-11-28（owner 拍 A 的最后一刀）**：**"这台有没有真的写过这一页"才是让位的判据**。
     //
@@ -542,11 +545,13 @@ export function mergeRemotePageState(
       console.warn(
         `[crdt] 同块双改（拉取路径）⇒ 记冲突、**不合并**：page=${pageId} 冲突 ${realConflicts.length} 处`,
       );
+      crdtLog(`[merge] BLOCK-CONFLICT n=${realConflicts.length} page=${pageId} -> 不合并`);
       return { adopted: false, state: mine, derivedStale: false, blockConflict: true };
     }
   }
   const session = openPageSession({ state: mine });
   try {
+    crdtLog(`[merge] do-merge page=${pageId} a1=${enabled}`);
     session.merge(remote);
     const merged = session.exportState();
     // ★ 只在**内容真的变了**时才标（与 `applyRemoteContent` 的 `keptLocal` 同一纪律：
@@ -680,6 +685,7 @@ export async function bindPageToEditorViaPort(opts: {
 }): Promise<AsyncPageBinding> {
   const { port, pageId, editor, seedJson } = opts;
   const state0 = await port.read(pageId);
+  crdtLog(`[open] page=${pageId} stateLen=${state0 ? state0.length : "null"}`);
   // ⭐ **2026-11-28（真机 U4 抓到的"合并基准过期"）**：待并状态**按 seq 从新到旧**处理。
   //
   // 现场：A 的篮子里同时躺着 B2（旧）和 B3（新），循环按 seq 升序 ⇒ **先拿 B2 当基准去合并**

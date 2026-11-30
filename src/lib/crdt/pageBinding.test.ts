@@ -15,7 +15,7 @@ import { EDITOR_NODES } from "../../editor/config";
 import { $createBlockParagraphNode } from "../../editor/nodes/BlockParagraphNode";
 import { toLegacyDoc, toModelDoc } from "../blockIdentity";
 import { readPageCrdtState, type ContentSql } from "../docContent";
-import { bindPageToEditor, bindPageToEditorViaPort, loadJsonForEditor, mergeRemotePageState, hasAnyText, newestFirst } from "./pageBinding";
+import { bindPageToEditor, bindPageToEditorViaPort, loadJsonForEditor, mergeRemotePageState, hasAnyText, newestFirst, sameBlockConflicts } from "./pageBinding";
 import { openPageSession, projectStateToJson } from "./yDocBridge";
 import * as Y from "yjs";
 
@@ -639,6 +639,53 @@ describe("冲刺 S3b-2b：一页 ↔ 真编辑器的绑定", () => {
     expect(rows.get("p1")).toBe(mine);
   });
 
+  it("⑬p 真机同形：**blockRev 都是 0**（未分配）时，同块双改也要判成冲突（不许被当成 missing-rev 放过）", () => {
+    const revDoc = (text: string) =>
+      JSON.stringify({
+        root: {
+          type: "root",
+          format: "",
+          indent: 0,
+          version: 1,
+          direction: null,
+          children: [
+            {
+              blockId: "blk-1",
+              blockRev: 0,
+              type: "paragraph",
+              version: 1,
+              format: "",
+              indent: 0,
+              direction: null,
+              children: [{ text, type: "text", version: 1 }],
+            },
+          ],
+        },
+      });
+    const base = openPageSession({ json: revDoc("基") });
+    const sBase = base.exportState();
+    base.dispose();
+    const a = openPageSession({ state: sBase });
+    const b = openPageSession({ state: sBase });
+    const setText = (session: typeof a, from: string, to: string) =>
+      session.edit(() => {
+        for (const n of $getRoot().getChildren()) {
+          if (n.getTextContent() === from) {
+            const t = (n as ElementNode).getFirstChild();
+            if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent(to);
+          }
+        }
+      });
+    setText(a, "基", "A-9");
+    setText(b, "基", "B-9");
+    const mine = a.exportState();
+    const remote = b.exportState();
+    a.dispose();
+    b.dispose();
+    const cf = sameBlockConflicts(mine, remote);
+    expect(cf).toHaveLength(1);
+    expect(cf[0].reason).toBe("same-rev-different-content");
+  });
   it("⑭ 端口版（界面侧走 `api` 的那条路）：首开建一次并落盘；第二次**只载入**、不再建血统", async () => {
     const store = new Map<string, Uint8Array>();
     const port = {
