@@ -1065,6 +1065,18 @@ export function resolvePageConflict(db: ContentSql, conflictId: string, choice: 
   if (!row) throw new Error("冲突不存在或已裁决");
 
   const pageId = String(row.page_id);
+  // ⭐ **2026-11-30（真机缺陷：裁决旧冲突把正文写回旧快照）**：**裁决前先看正文列是不是待重建**。
+  //
+  // 现场（AMD，U4-FINAL-3）：两条 09:51 的旧 `missing-rev` 冲突一直挂着；点「留本地」之后
+  // 正文从「A-6 / B-7 / 第三行」变回「第一行 / 两台同改 / di」—— 因为裁决走的是
+  // 「**当前正文列** ＋ 冲突里的**旧块快照**」：正文列当时是"待重建"的旧值 ⇒ 拼回去就是旧内容。
+  // 口径（与合并那条 stale 守卫同一句）：**正文列待重建 ⇒ 拒绝裁决**，让用户先打开页面保存一次
+  // （保存会把正文列补成最新），再来裁决。⛔ 不许在落后的列上做"选一侧"这种破坏性写回。
+  if (textStale(db, pageId) === true) {
+    throw new Error(
+      "这一页的正文列还没重建（刚合并/裁决过）⇒ 现在裁决会把旧内容写回去；请先打开这一页、等它保存一次，再回来裁决",
+    );
+  }
   const page = readContent(db, pageId);
   if (!page) throw new Error("页面不存在");
 
