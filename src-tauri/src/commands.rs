@@ -1573,7 +1573,9 @@ pub fn record_page_conflicts(
     let mut mapped: Vec<crate::doc_content::BlockConflict> = Vec::with_capacity(conflicts.len());
     for cf in &conflicts {
         let reason = match cf.reason.as_str() {
-            "same-rev-different-content" => crate::doc_content::ConflictReason::SameRevDifferentContent,
+            "same-rev-different-content" => {
+                crate::doc_content::ConflictReason::SameRevDifferentContent
+            }
             "missing-rev" => crate::doc_content::ConflictReason::MissingRev,
             other => return Err(format!("reason 不认识：{other}")),
         };
