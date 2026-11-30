@@ -15,7 +15,7 @@ import { EDITOR_NODES } from "../../editor/config";
 import { $createBlockParagraphNode } from "../../editor/nodes/BlockParagraphNode";
 import { toLegacyDoc, toModelDoc } from "../blockIdentity";
 import { readPageCrdtState, type ContentSql } from "../docContent";
-import { bindPageToEditor, bindPageToEditorViaPort, loadJsonForEditor, mergeRemotePageState, hasAnyText, newestFirst, sameBlockConflicts } from "./pageBinding";
+import { bindPageToEditor, bindPageToEditorViaPort, loadJsonForEditor, mergeRemotePageState, hasAnyText, newestFirst, sameBlockConflicts, concurrentMergeConflicts } from "./pageBinding";
 import { openPageSession, projectStateToJson } from "./yDocBridge";
 import * as Y from "yjs";
 
@@ -531,23 +531,20 @@ describe("冲刺 S3b-2b：一页 ↔ 真编辑器的绑定", () => {
     const base = openPageSession({ json: BASE });
     const sBase = base.exportState();
     base.dispose();
+    // ⚠️ 2026-11-30 改语义：这条判据现在守的是"**正常更新不误报**"——
+    //   远端必须是本地的**后代**（本地只是旧了），而不是"两侧各改一版"（那种现在已经算并发冲突，见 ⑬q）。
     const a = openPageSession({ state: sBase });
-    const b = openPageSession({ state: sBase });
-    const setText = (session: typeof a, from: string, to: string) =>
-      session.edit(() => {
-        for (const n of $getRoot().getChildren()) {
-          if (n.getTextContent() === from) {
-            const t = (n as ElementNode).getFirstChild();
-            if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent(to);
-          }
-        }
-      });
-    setText(a, "第一段", "本地版");
-    setText(b, "第一段", "远端版");
     const sLocal = a.exportState();
-    const sRemote = b.exportState();
+    a.edit(() => {
+      for (const n of $getRoot().getChildren()) {
+        if (n.getTextContent() === "第一段") {
+          const t = (n as ElementNode).getFirstChild();
+          if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent("远端版");
+        }
+      }
+    });
+    const sRemote = a.exportState();
     a.dispose();
-    b.dispose();
 
     let recorded = 0;
     let cleared = 0;
@@ -685,6 +682,56 @@ describe("冲刺 S3b-2b：一页 ↔ 真编辑器的绑定", () => {
     const cf = sameBlockConflicts(mine, remote);
     expect(cf).toHaveLength(1);
     expect(cf[0].reason).toBe("same-rev-different-content");
+  });
+  it("⑬q **真机同形**：两侧都没有 blockRev（CRDT 状态本就不带 rev）时，并发同改也要判出来（Yjs 拼接 ⇒ merged 两边都不等）", () => {
+    const base = openPageSession({ json: BASE });
+    const sBase = base.exportState();
+    base.dispose();
+    const a = openPageSession({ state: sBase });
+    const b = openPageSession({ state: sBase });
+    const setText = (session: typeof a, from: string, to: string) =>
+      session.edit(() => {
+        for (const n of $getRoot().getChildren()) {
+          if (n.getTextContent() === from) {
+            const t = (n as ElementNode).getFirstChild();
+            if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent(to);
+          }
+        }
+      });
+    setText(a, "第一段", "A-12");
+    setText(b, "第一段", "B-12");
+    const mine = a.exportState();
+    const remote = b.exportState();
+    a.dispose();
+    b.dispose();
+
+    // rev 判据在这条路上永远给 missing-rev ⇒ 被滤掉（空）
+    expect(sameBlockConflicts(mine, remote)).toHaveLength(0);
+    // 新判据：合并结果两边都不等（拼接）⇒ 判成并发同改
+    const cf = concurrentMergeConflicts(mine, remote);
+    expect(cf).toHaveLength(1);
+    expect(cf[0].reason).toBe("same-rev-different-content");
+  });
+
+  it("⑬r 新判据**不许误报**：本地只是旧（远端是它的后代）⇒ 合并 == 远端 ⇒ 不报", () => {
+    const base = openPageSession({ json: BASE });
+    const sBase = base.exportState();
+    base.dispose();
+    const a = openPageSession({ state: sBase });
+    const b = openPageSession({ state: sBase });
+    b.edit(() => {
+      for (const n of $getRoot().getChildren()) {
+        if (n.getTextContent() === "第一段") {
+          const t = (n as ElementNode).getFirstChild();
+          if (t && "setTextContent" in t) (t as unknown as { setTextContent(v: string): void }).setTextContent("远端新");
+        }
+      }
+    });
+    const older = a.exportState();
+    const newer = b.exportState();
+    a.dispose();
+    b.dispose();
+    expect(concurrentMergeConflicts(older, newer)).toHaveLength(0);
   });
   it("⑭ 端口版（界面侧走 `api` 的那条路）：首开建一次并落盘；第二次**只载入**、不再建血统", async () => {
     const store = new Map<string, Uint8Array>();

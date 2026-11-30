@@ -222,6 +222,74 @@ export function localHasNoIndependentEdits(db: ContentSql, pageId: string, mine:
 }
 
 /**
+ * **并发同改**的判据（不依赖 `blockRev`）—— 2026-11-30 真机确认的根因。
+ *
+ * 为什么需要它：`blockRev` **不参与同步**（见 `docContent` 的注释），CRDT 状态投影里根本没有它
+ * ⇒ `mergeRemoteContent` 在真机上永远只能给出 `missing-rev`。而我为了"别每次正常同步都弹条"
+ * 把 `missing-rev` 滤掉了 ⇒ 判据在 CRDT 路径上形同虚设（真机 U4-FINAL-8：
+ * `[open] verdict=conflicted real=0` ⇒ 合并 ⇒ 两段文字被拼成 `B-11A-11`）。
+ *
+ * 口径（直觉）：把远端并进本机，得到 `merged`；
+ *   · `merged` 的内容 == 远端 ⇒ **正常更新**（本地只是旧了）⇒ 不报；
+ *   · `merged` 的内容 == 本地 ⇒ 本地赢 ⇒ 不报；
+ *   · `merged` **两边都不等于**（典型：两段文字被 Yjs 拼接）⇒ **并发同改** ⇒ 报冲突。
+ * 只对"两侧都存在、且文本不同"的块报（新增/删除块不在此列）。
+ */
+export function concurrentMergeConflicts(
+  mine: Uint8Array,
+  remote: Uint8Array,
+): Array<{ blockId: string; reason: "same-rev-different-content"; localJson: string; remoteJson: string }> {
+  try {
+    const session = openPageSession({ state: mine });
+    let merged: Uint8Array;
+    try {
+      session.merge(remote);
+      merged = session.exportState();
+    } finally {
+      session.dispose();
+    }
+    const blocksOf = (state: Uint8Array) => {
+      const doc = JSON.parse(projectStateToJson(state)) as { root?: { children?: unknown[] } };
+      const out = new Map<string, { text: string; json: string }>();
+      const textOf = (n: unknown): string => {
+        if (!n || typeof n !== "object") return "";
+        const o = n as Record<string, unknown>;
+        const own = typeof o.text === "string" ? o.text : "";
+        const kids = Array.isArray(o.children) ? o.children : [];
+        return own + kids.map(textOf).join("");
+      };
+      for (const c of doc.root?.children ?? []) {
+        const o = c as Record<string, unknown>;
+        const id = typeof o.blockId === "string" ? o.blockId : "";
+        if (!id) continue;
+        out.set(id, { text: textOf(c), json: JSON.stringify(c) });
+      }
+      return out;
+    };
+    const m = blocksOf(mine);
+    const r = blocksOf(remote);
+    const g = blocksOf(merged);
+    const out: Array<{ blockId: string; reason: "same-rev-different-content"; localJson: string; remoteJson: string }> = [];
+    for (const [id, local] of m) {
+      const rem = r.get(id);
+      const mer = g.get(id);
+      if (!rem || !mer) continue;
+      if (local.text === rem.text) continue; // 两侧一致 ⇒ 无事发生
+      if (mer.text === local.text || mer.text === rem.text) continue; // 合并只取了一侧 ⇒ 正常更新
+      out.push({
+        blockId: id,
+        reason: "same-rev-different-content",
+        localJson: local.json,
+        remoteJson: rem.json,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * 两份状态之间**只认"等 rev 不同内容"**的同块冲突（2026-11-30）。
  *
  * 为什么只认这一种：`missing-rev`（任一侧缺 `blockRev`）判不了"并发还是本地只是旧了"，
@@ -535,7 +603,8 @@ export function mergeRemotePageState(
   // 口径（与打开路径**同一件事**，只认"等 rev 不同内容"）：判到冲突 ⇒ **落表 + 不合并**
   //   （返回 adopted:false ⇒ 调用方把远端那版继续留在待并队列，界面用现有裁决 UI 处理）。
   {
-    const realConflicts = sameBlockConflicts(mine, remote);
+    const revConflicts = sameBlockConflicts(mine, remote);
+    const realConflicts = revConflicts.length > 0 ? revConflicts : concurrentMergeConflicts(mine, remote);
     if (realConflicts.length > 0) {
       try {
         recordPageConflicts(db, pageId, realConflicts);
@@ -824,10 +893,11 @@ export async function bindPageToEditorViaPort(opts: {
         // ⚠️ **只认"等 rev 不同内容"**：`missing-rev`（任一侧缺 `blockRev`，老客户端产物/夹具）判不了
         //   "是并发还是本地只是旧了" ⇒ 若也报冲突，**每次正常同步都会弹条**（比静默更糟）。
         //   缺 rev 的那一支与今天一致：照常合并（Yjs LWW）。
-        const realConflicts =
+        const revConflicts =
           verdict.kind === "conflicted"
             ? verdict.conflicts.filter((c) => c.reason === "same-rev-different-content")
             : [];
+        const realConflicts = revConflicts.length > 0 ? revConflicts : concurrentMergeConflicts(session.exportState(), p.state);
         crdtLog(
           `[open] verdict=${verdict.kind} real=${realConflicts.length} seq=${p.seq} page=${pageId}`,
         );
