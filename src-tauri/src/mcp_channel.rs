@@ -169,6 +169,19 @@ pub fn resolve_config() -> Option<ChannelConfig> {
     })
 }
 
+/// 把端口写进**公布文件**；失败时**出声**（返回 Err，并且已经 eprintln）。
+///
+/// 为什么单独成函数（2026-11-30 真机）：原来的 `let _ = std::fs::write(...)` 静默吞掉错误，
+/// 结果"日志说已写、桥读不到" —— 外部 agent 连不上，却没有任何线索。判据钉住失败路径。
+pub fn publish_port(port_file: &str, port: u16) -> Result<(), String> {
+    std::fs::write(port_file, port.to_string()).map_err(|e| {
+        let msg = format!(
+            "[mcp] 端口公布文件写不进去（{port_file}）：{e} —— 桥会读不到端口、外部 agent 连不上（通道本身仍在跑）"
+        );
+        eprintln!("{msg}");
+        msg
+    })
+}
 /// 一次请求的判定与执行 ✓（**纯函数形态**：给定配置 ＋ 请求头 ＋ 请求体 ⇒ 状态码 ＋ 响应体 ✓）。
 pub fn handle_request(
     cfg: &ChannelConfig,
@@ -1377,7 +1390,9 @@ fn start_listener(cfg: ChannelConfig) -> Result<Running, String> {
     let stop_thread = stop.clone();
     // 端口公布 ✓（写文件而不是 stdout/stderr：App 与桥之间没有 stdio 关系 ✓）
     let port_file = cfg.port_file.clone();
-    let _ = std::fs::write(&port_file, addr.port().to_string());
+    // ⭐ 2026-11-30：**失败要出声**（原先 `let _ =` 静默吞掉：实测 env 指到不可写路径时，
+    //   日志仍打印"端口已写到公布文件 ✓"，而桥那边读不到端口 ⇒ 外部 agent 连不上，现场极难查）。
+    publish_port(&port_file, addr.port());
     let handle = std::thread::spawn(move || {
         while !stop_thread.load(Ordering::SeqCst) {
             match listener.accept() {
@@ -1979,6 +1994,28 @@ mod bridge_path_tests {
     /// `\\?\C:\...` 设备路径。面板把它原样填进配置片段，用户看到的是一串 `\\\\?\\`。
     /// Node 碰巧认（实测能 initialize），但这不是"对"—— 这里钉死"给人看的路径必须是普通路径"。
     #[test]
+    fn publish_port_reports_failure_instead_of_swallowing() {
+        // 失败路径：父目录不存在 ⇒ 必须是 **Err**（不许静默成功）
+        let bad = std::env::temp_dir()
+            .join(format!("shuyonote-port-bad-{}", std::process::id()))
+            .join("no-such-dir")
+            .join("port");
+        let r = publish_port(bad.to_str().unwrap(), 1234);
+        assert!(
+            r.is_err(),
+            "写不进去时必须返回 Err（原先 let _ = 静默吞掉）"
+        );
+        assert!(
+            r.unwrap_err().contains("端口公布文件写不进去"),
+            "错误里要带上给用户看的线索"
+        );
+
+        // 成功路径：文件内容就是端口号
+        let good = std::env::temp_dir().join(format!("shuyonote-port-ok-{}", std::process::id()));
+        publish_port(good.to_str().unwrap(), 4321).unwrap();
+        assert_eq!(std::fs::read_to_string(&good).unwrap(), "4321");
+        let _ = std::fs::remove_file(&good);
+    }
     fn verbatim_paths_are_shown_as_plain_paths() {
         assert_eq!(
             display_path(std::path::Path::new(
