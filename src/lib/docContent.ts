@@ -1010,13 +1010,26 @@ export function recordPageConflicts(db: ContentSql, pageId: string, conflicts: r
       "SELECT id, reason, local_json, remote_json FROM page_conflicts WHERE page_id = ? AND block_id = ? AND resolved_at IS NULL",
       [pageId, cf.blockId],
     )[0];
-    if (
-      existing &&
-      String(existing.reason) === String(cf.reason) &&
-      String(existing.local_json ?? "") === String(cf.localJson ?? "") &&
-      String(existing.remote_json ?? "") === String(cf.remoteJson ?? "")
-    ) {
-      continue; // 幂等：同一份冲突不重插（保留原 id，提示条才点得动）
+    if (existing) {
+      // ⭐ **2026-11-30（真机：点「留本地」一直报"冲突不存在或已裁决"）**：
+      //   同一个块**已经有未裁决行** ⇒ **就地更新、保留 id**（⛔ 不再“删旧插新”）。
+      //   原先按"快照是否逐字相同"去判幂等，而快照里的 JSON 每次投影会有细微差别（键序/元数据）
+      //   ⇒ 每次打开页面都换 id ⇒ 提示条手里的是旧 id ⇒ 点了就说"不存在"。
+      //   而"同一页同一块同时只该有一条未决行"本来就是这张表的语义 ⇒ 保留 id 是安全的。
+      if (
+        String(existing.reason) === String(cf.reason) &&
+        String(existing.local_json ?? "") === String(cf.localJson ?? "") &&
+        String(existing.remote_json ?? "") === String(cf.remoteJson ?? "")
+      ) {
+        continue; // 完全一样 ⇒ 连 UPDATE 都不做
+      }
+      db.run("UPDATE page_conflicts SET reason = ?, local_json = ?, remote_json = ? WHERE id = ?", [
+        String(cf.reason),
+        String(cf.localJson ?? ""),
+        String(cf.remoteJson ?? ""),
+        String(existing.id),
+      ]);
+      continue;
     }
     db.run("DELETE FROM page_conflicts WHERE page_id = ? AND block_id = ? AND resolved_at IS NULL", [
       pageId,

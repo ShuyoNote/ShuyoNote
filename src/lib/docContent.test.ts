@@ -598,9 +598,11 @@ describe("docContent 的冲突留痕与裁决（表 page_conflicts）", () => {
     const again = pageConflictsOf(db, "p1");
     expect(again).toHaveLength(1);
     expect(again[0].id).toBe(first);
-    // 内容变了才 replace（id 会变）
+    // 内容变了：**就地更新、id 不变**（提示条手里那个 id 必须一直有效）
     recordPageConflicts(db, "p1", [{ ...cf, remoteJson: JSON.stringify(blk("b1", null, "B-14")) }]);
-    expect(pageConflictsOf(db, "p1")[0].id).not.toBe(first);
+    const updated = pageConflictsOf(db, "p1")[0];
+    expect(updated.id).toBe(first);
+    expect(updated.remoteJson).toContain("B-14");
   });
   it("★ applyRemoteContent：冲突时**落表**且覆盖语义不变（仍用远端原样）", async () => {
     const db = await freshDb();
