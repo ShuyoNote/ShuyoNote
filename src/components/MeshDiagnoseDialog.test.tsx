@@ -106,4 +106,62 @@ describe("连接体检面板：同款卡合并", () => {
     expect(t).not.toContain("局域网发现");
     expect(t).toContain("这一台还没有成功记录");
   });
+
+  it("④ 「立即同步」按钮只在面板给了回调、且该簇的下一步提到同步时出现，点了会回调", () => {
+    let called = 0;
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const r = createRoot(el);
+    flushSync(() =>
+      r.render(
+        React.createElement(MeshDiagnoseDialog, {
+          open: true,
+          status,
+          round: null,
+          watermarks,
+          history: null,
+          onReload: () => undefined,
+          onSyncNow: () => {
+            called += 1;
+          },
+          onClose: () => undefined,
+        }),
+      ),
+    );
+    // 水位那三台是 unknown（"待观察"），没有"立即同步"的指引 ⇒ 不该出现按钮
+    // 水位那三台是 unknown（"待观察"）⇒ **那一簇**不该有按钮（其它 warn 簇有没有是另一回事）
+    expect(document.body.querySelector('[data-testid="mesh-diagnose-sync-watermark-2"]')).toBeNull();
+    flushSync(() => r.unmount());
+    el.remove();
+
+    // 造一条 warn（"在线但没拉齐" ⇒ next 含「立即同步」）再看按钮
+    const el2 = document.createElement("div");
+    document.body.appendChild(el2);
+    const r2 = createRoot(el2);
+    flushSync(() =>
+      r2.render(
+        React.createElement(MeshDiagnoseDialog, {
+          open: true,
+          status,
+          round: null,
+          watermarks: {
+            ...watermarks,
+            peers: [{ index: 2, cursor: 10, online: true, lastOkAgoMs: 1000 }],
+          } as unknown as MeshWatermarks,
+          history: null,
+          onReload: () => undefined,
+          onSyncNow: () => {
+            called += 1;
+          },
+          onClose: () => undefined,
+        }),
+      ),
+    );
+    const btn = document.body.querySelector('[data-testid="mesh-diagnose-sync-watermark-2"]') as HTMLButtonElement | null;
+    expect(btn, "warn 且 next 提『立即同步』⇒ 应给按钮").toBeTruthy();
+    flushSync(() => btn!.click());
+    expect(called).toBe(1);
+    flushSync(() => r2.unmount());
+    el2.remove();
+  });
 });

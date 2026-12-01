@@ -248,12 +248,15 @@ function watermarkItems(w: WatermarkDigest): DiagnoseItem[] {
     const lag = Math.max(0, w.localMaxSeq - p.cursor);
     const detail =
       `已收 ${p.cursor} / 本机 ${w.localMaxSeq}` +
-      (lag > 0 ? `（落后 ${lag}）` : "（已齐）") +
+      (lag > 0 ? `（落后 ${lag} 条）` : "（已齐）") +
       `；最近成功：${agoText(p.lastOkAgoMs)}`;
     if (p.online === null) {
       items.push({
         key: `watermark-${p.index}`,
         level: "unknown",
+        // ⭐ 2026-12-01：**行首可扫** —— 界面把 subject 放在标题前（诊断包里仍只出现"对端 N"这个序号，
+        //   ⛔ 不带设备名/地址，与脱敏口径一致）。
+        subject: `对端 ${p.index}`,
         title: "这一台还没有成功记录",
         reason: `对端 ${p.index}：${detail}`,
         next: "等它上线后点「立即同步」；仍无记录就看它是否配对、是否同网段",
@@ -262,6 +265,7 @@ function watermarkItems(w: WatermarkDigest): DiagnoseItem[] {
       items.push({
         key: `watermark-${p.index}`,
         level: "warn",
+        subject: `对端 ${p.index}`,
         title: "这一台离线",
         reason: `对端 ${p.index}：离线；${detail}`,
         next: "等它上线；它离线期间的变化会在重连后补拉",
@@ -270,6 +274,7 @@ function watermarkItems(w: WatermarkDigest): DiagnoseItem[] {
       items.push({
         key: `watermark-${p.index}`,
         level: "warn",
+        subject: `对端 ${p.index}`,
         title: "这一台在线但没拉齐",
         reason: `对端 ${p.index}：在线；${detail}`,
         next: "点「立即同步」再试；仍落后就看同步历史里的失败原因",
@@ -278,6 +283,7 @@ function watermarkItems(w: WatermarkDigest): DiagnoseItem[] {
       items.push({
         key: `watermark-${p.index}`,
         level: "ok",
+        subject: `对端 ${p.index}`,
         title: "这一台已拉齐",
         reason: `对端 ${p.index}：在线；${detail}`,
         next: "不用处理",
