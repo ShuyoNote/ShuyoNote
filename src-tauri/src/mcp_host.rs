@@ -506,6 +506,16 @@ mod tests {
             err.contains("read:pages"),
             "要点名「缺哪个权限」（给人看的那半 ✓）：{err}"
         );
+        // ⭐ 2026-12-01（MCP 深度检查）：外部接入**没有 manifest** ⇒ 拒绝话必须指路「面板切档位」，
+        //   不许叫外部 AI 去查一个它没有的东西（插件那条路仍保留 manifest 措辞，见 plugins.rs）。
+        assert!(
+            !err.contains("manifest"),
+            "外部接入的拒绝话不许提 manifest（那是插件的概念）：{err}"
+        );
+        assert!(
+            err.contains("AI 接入") && err.contains("可写"),
+            "外部接入的拒绝话要指路「面板里把档位切到可写」：{err}"
+        );
         let rows = audit_of(&format!("external:{session}"));
         assert_eq!(
             rows.len(),
