@@ -37,6 +37,10 @@ const [major, minor, patch] = mobileVersion.split(".").map(Number);
 const versionCode = major * 1000000 + minor * 1000 + patch;
 
 // ── ⭐ R204 的硬规矩：**不许低于当前桌面号**（⛔ 手机上装的是 1.92.x ✗ ⇒ 往回跳 = 用户看到"版本变低"✓）──
+//
+// ⭐ 2026-12-01（owner：**移动版暂停、先发桌面版**）：计划内的桌面独发时，移动版号**合法地落后**。
+//   ⛔ 但"计划内"不能靠嘴说：要求**当前桌面版的 CHANGELOG 段自己写明**「移动端发版按计划暂停」，
+//   与 `check-mobile-app-version.mjs` 的例外判据**同一句**（两处一致，免得一个放行一个拦截）。
 const desktop = String(JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version || "");
 const num = (v) => String(v).split(".").map(Number);
 const cmp = (a, b) => {
@@ -46,8 +50,21 @@ const cmp = (a, b) => {
   return 0;
 };
 if (desktop && cmp(mobileVersion, desktop) < 0) {
-  console.error(`[mobile-version] ⛔ 移动版号 ${mobileVersion} **低于**桌面号 ${desktop} —— R204：⛔ 不许往回跳 ✗`);
-  process.exit(1);
+  const changelog = readFileSync(resolve(root, "CHANGELOG.md"), "utf8");
+  const start = changelog.indexOf(`## [${desktop}]`);
+  const end = start < 0 ? -1 : changelog.indexOf("\n## [", start + 1);
+  const segment = start < 0 ? "" : changelog.slice(start, end < 0 ? undefined : end);
+  if (/移动端发版按计划暂停|移动版暂停/.test(segment)) {
+    console.log(
+      `[mobile-version] · 桌面独发（CHANGELOG [${desktop}] 段已声明移动端暂停）⇒ 移动版号 ${mobileVersion} 允许落后桌面号 ${desktop}`,
+    );
+  } else {
+    console.error(`[mobile-version] ⛔ 移动版号 ${mobileVersion} **低于**桌面号 ${desktop} —— R204：⛔ 不许往回跳 ✗`);
+    console.error(
+      `[mobile-version]    若本次**计划内不发**移动版，请在 CHANGELOG 的 [${desktop}] 段写明「移动端发版按计划暂停」`,
+    );
+    process.exit(1);
+  }
 }
 
 // ── 产物：读-改-写（只替换那两行 ⇒ 幂等 ✓；别的行原样保留 ✓）──
