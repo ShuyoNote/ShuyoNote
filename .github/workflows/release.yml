@@ -919,6 +919,8 @@ jobs:
           BODY_SEG=$(awk -v h="## [$VER]" 'index($0,h)==1{f=1;next} f&&/^## \[/&&index($0,h)!=1{exit} f' "$GITHUB_WORKSPACE/CHANGELOG.md" 2>/dev/null | sed -e 's/^### /## /')
           if [ -z "$BODY_SEG" ]; then echo "::warning::CHANGELOG.md 里没找到 [\] 段（正文会用兜底文案）—— 先看这个 job 有没有 checkout ✓"; BODY_SEG=$(printf '（CHANGELOG 里没找到 [%s] 段）' "$VER"); fi
           # 末尾补一段安装说明（与 CHANGELOG 段拼在一起 ✓，保留原有那句"未对拍"提醒 ✓）
+          # ⭐ 2026-12-01：APK 计数必须在**正文构造之前**算（原先只在后面的上传段算 ⇒ 正文那句永远不成立）
+          APK_N=$(find . -type f -name 'ShuyoNote_*_android-arm64-release.apk' | wc -l | tr -d ' ')
           BODY_MD=$(printf '# ShuyoNote %s\n\n%s\n\n## 安装\n- **Windows**：`ShuyoNote_%s_x64-setup.exe`\n- **Linux**：`.deb` 或 `.AppImage`\n- **macOS（Apple Silicon）**：`ShuyoNote_%s_aarch64.dmg`（Developer ID 签名＋公证）\n- **Android**：`ShuyoNote_%s_android-arm64-release.apk`（arm64、正式密钥签名，可直接覆盖安装）\n- 桌面版安装后可在应用内「检查更新」下载并安装。\n\n⚠️ **本版未对拍**：国密的「跨实现双向对拍」（RustCrypto ↔ Tongsuo）9 项**未在本版 CI 运行**（CI 未装 Tongsuo）—— 这是**已知的未验项**，不是失败。细节与手动对拍入口见 docs/RELEASING.md（仓库内文档）。\n' "$TAG" "$BODY_SEG" "$VER" "$VER" "$VER")
           # ⭐ 2026-11-17：macOS 因 Apple 协议 403 暂不随包（owner 拍板先发三平台）
           #   ⇒ 真相是"本次没有 dmg"：正文必须**大声**标注缺件，⛔ 不许静默少一个平台。
@@ -952,7 +954,6 @@ jobs:
           # （`ShuyoNote_<ver>_android-arm64-release.apk`），而这个选择器是**另一处**字符串。
           # 两处对不上时，find 少一项、循环少一轮、Release 照样成功——只是**静默缺件**。
           # 所以这里先按同一模式独立数一遍，数量不对就直接失败，不让"少个包"伪装成成功。
-          APK_N=$(find . -type f -name 'ShuyoNote_*_android-arm64-release.apk' | wc -l | tr -d ' ')
           # ⭐ 2026-12-01（owner：移动版暂停、先发桌面版）：桌面版发布时 APK **计划内缺席**（0 个）✓；
           #   其余情况仍要求**恰好 1 个**（选择器与 android job 文件名对不上 ⇒ 静默缺件 ⇒ 必须红）。
           DESKTOP_ONLY="${{ vars.SHUYONOTE_SKIP_ANDROID }}"
