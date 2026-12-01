@@ -849,3 +849,69 @@ export const diagSwitchText = switchText;
 
 /** ⭐ `countText` 的公开别名（同上：读数三档一处实现）。 */
 export const diagCountText = countText;
+
+// =====================================================================================
+// ⭐ 2026-12-01（面板去噪）：把"同标题的一串项"折叠成**一簇**
+//
+// 现场（owner 截图）：4 台对端各自一项、标题全是「这一台还没有成功记录」，每项还各印一遍
+// 「下一步：等它上线后点「立即同步」…」 ⇒ 一屏 12 张同款卡片，真正的区分信息（对端 2/3/4）
+// 埋在灰字里。这里只做**视图层的合并**，⛔ 不改任何判定与读数口径：
+//   · 同 title 的项合并成一簇（按首次出现顺序）；
+//   · 簇的级别取成员里**最严重**的那一档（`bad > warn > unknown > ok`）；
+//   · 簇的 subject 只在"成员 subject 全相同"时给出，否则留空（由成员行各自显示）。
+// =====================================================================================
+
+/** 一簇同标题的体检项（视图模型；`items` 至少 1 条）。 */
+export interface DiagnoseCluster {
+  /** 稳定键：成员里第一项的 key（`data-testid` 用）。 */
+  key: string;
+  /** 与成员相同的标题（脱敏安全）。 */
+  title: string;
+  /** 簇的级别＝成员里最严重的那档。 */
+  level: DiagnoseLevel;
+  /** 成员的 subject 全相同且非空时给出，否则 `undefined`。 */
+  subject?: string;
+  /** 簇里成员的 `next` 全相同且非空时给出（界面只印一次），否则 `undefined`。 */
+  next?: string;
+  /** 成员（原样保留，顺序不变）。 */
+  items: DiagnoseItem[];
+}
+
+const LEVEL_RANK: Record<DiagnoseLevel, number> = { ok: 0, unknown: 1, warn: 2, bad: 3 };
+
+/** 一个级别里**最严重**的那个（导出给界面分组用；⛔ 不参与判定）。 */
+export function worstLevel(levels: readonly DiagnoseLevel[]): DiagnoseLevel {
+  let worst: DiagnoseLevel = "ok";
+  for (const l of levels) if (LEVEL_RANK[l] > LEVEL_RANK[worst]) worst = l;
+  return worst;
+}
+
+/**
+ * 把体检项按标题聚成簇（纯函数，顺序稳定）。
+ *
+ * ⚠️ 只在**标题相同**时合并：不同标题是不同的事，合起来会变成"一句话说了两件事"。
+ */
+export function clusterDiagnose(items: readonly DiagnoseItem[]): DiagnoseCluster[] {
+  const order: string[] = [];
+  const byTitle = new Map<string, DiagnoseItem[]>();
+  for (const it of items) {
+    if (!byTitle.has(it.title)) {
+      byTitle.set(it.title, []);
+      order.push(it.title);
+    }
+    byTitle.get(it.title)!.push(it);
+  }
+  return order.map((title) => {
+    const members = byTitle.get(title)!;
+    const subjects = new Set(members.map((m) => m.subject ?? ""));
+    const nexts = new Set(members.map((m) => m.next));
+    return {
+      key: members[0].key,
+      title,
+      level: worstLevel(members.map((m) => m.level)),
+      subject: subjects.size === 1 && [...subjects][0] ? [...subjects][0] : undefined,
+      next: nexts.size === 1 && [...nexts][0] ? [...nexts][0] : undefined,
+      items: members,
+    } satisfies DiagnoseCluster;
+  });
+}
