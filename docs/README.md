@@ -369,8 +369,8 @@ node scripts/test-report.mjs --list                                             
 | [plans/2026-11-30-a1-window-readings.md](plans/2026-11-30-a1-window-readings.md) | ⭐ **A1 影子窗口逐日读数（11-23…11-29，危险计数全 0）**：收口证据副本 |
 | [plans/2026-11-22-2.1.16-release-material.md](plans/2026-11-22-2.1.16-release-material.md) | ⭐ **2.1.16 发版素材（交运营）**：版本/日期/类型/主题、用户可感知改动、老用户提醒、产物清单（含补产 Web zip 与 sha256、macOS 缺件原因）；角色边界与后续分工 |
 | [plans/2026-11-22-sync2x-fast-roadmap.md](plans/2026-11-22-sync2x-fast-roadmap.md) | ⭐ **个人版同步 2.x 快速路线（尽快接近全部）**：S1 心跳/F3 扇出与带宽/A1 CRDT/relay ACME/U3-U4；四周可滚动排期、默认关+回滚+判据、三条线并行、需 owner 的窗口 |
-| [plans/2026-11-22-a1-g0-design.md](plans/2026-11-22-a1-g0-design.md) | ⭐ **A1 G0 设计稿**：同血统块级自动合并（默认关）、失败保本地、血统不相容仍拒绝；开关/回滚/判据/影子窗口重启/风险止损 |
-| [plans/2026-11-24-a1-g1-grayscale-plan.md](plans/2026-11-24-a1-g1-grayscale-plan.md) | ⭐ **A1 G1 灰度预案（待拍板）**：仅明文空间＋空间级开关默认关；7 天窗口前置、分批、每日判据、回滚边界 |
+| [plans/2026-11-22-a1-g0-design.md](plans/2026-11-22-a1-g0-design.md) | ⭐ **A1 G0 设计稿（已实现，保留为设计依据）**：同血统块级自动合并、失败保本地、血统不相容仍拒绝；现行默认值见「12-01 进展复核」关/回滚/判据/影子窗口重启/风险止损 |
+| [plans/2026-11-24-a1-g1-grayscale-plan.md](plans/2026-11-24-a1-g1-grayscale-plan.md) | ⭐ **A1 G1 灰度预案（已拍板：新空间开 / 老空间关 / 先两台一周）**：仅明文空间＋空间级开关；7 天窗口前置已完成、分批、每日判据、回滚边界 |
 | [plans/2026-12-01-personal-edition-status-review.md](plans/2026-12-01-personal-edition-status-review.md) | ⭐ **个人版规划与进展（12-01 复核）**：2.0 主链已发 2.1.16；2.x 四刀状态表（A1/U4 已成，S1/S2/F3 默认关待拍）；**dev 领先 main 67 笔未发**；卡点与陈旧文档清单 |
 | [plans/2026-12-01-mcp-deep-check.md](plans/2026-12-01-mcp-deep-check.md) | ⭐ **MCP 深度检查**：真机实测链路/61 工具（34 读+27 写）/六关授权/档位联动/写路径（dryRun+草稿+审计）；发现 4 条（2 已修：外部拒绝话、token 不降权） |
 | [plans/2026-12-01-2.1.17-release-material-draft.md](plans/2026-12-01-2.1.17-release-material-draft.md) | ⭐ **2.1.17 发版素材草稿**：用户能感知改动（同块并发不再静默/裁决按钮可点/裁决即时生效/新空间默认开）、老用户提醒与 CHANGELOG 草稿；**待 owner 拍版本号与日期** |

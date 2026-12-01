@@ -1,6 +1,7 @@
 # 个人版同步 2.0 —— 交接单（2026-11-12）
 
 状态：交接单（进行中；各刀状态与证据见 §2）
+> 📍 **当前状态以此为准**：[个人版进展复核（2026-12-01）](2026-12-01-personal-edition-status-review.md) —— 本页保留当时的决定/计划/读数，其中的版本号与读数会随时间过期。
 证据：`src-tauri/src/mesh_panel.rs`（只读水位命令 `mesh_watermarks`）｜`src-tauri/src/lan.rs`（公告 `dirty` 字段）｜`src-tauri/src/lan_state.rs`（改动即公告 ＋ 收到即唤醒）｜`docs/plans/2026-11-08-personal-sync-2.0-requirements.md`（§12/§13 清单与状态）
 
 > 换会话/换机器时先读这一页；细节都在 git 与日志里，这里只写「现在在哪、下一步、什么不能碰」。
