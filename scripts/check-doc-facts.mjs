@@ -116,6 +116,39 @@ if (!testing.includes(FACTS_BEGIN) || !testing.includes(FACTS_END)) {
   }
 }
 
+// ---- C. A1 默认值口径：面向用户的说明必须与 `a1Gate.ts` 同源 ----
+//
+// 来由（2026-12-01 文档体检，真事）：owner 2026-11-30 把 A1 默认值从「默认关」改成
+// 「新空间默认开、老空间默认关（设备级＝kill switch）」，代码与方案都改了，
+// **却漏了 `docs/SYNC.md`** —— 那是用户真会读的那页，它还写着「A1，实验，默认关」＋
+// 「两个都开才合并」，正好和现实相反。这类"代码改了、说明没改"只能靠机器挡。
+//
+// 判据（不猜语义，只钉两句可核事实）：
+//   ① `src/lib/crdt/a1Gate.ts` 必须仍然是"未设置＝开、显式 0/false/off＝关"（源码级证据）；
+//   ② `docs/SYNC.md` 的 A1 段必须**含**「新空间默认开」，且**不得**再出现「A1，实验，默认关」。
+{
+  const gate = read("src/lib/crdt/a1Gate.ts");
+  const sync = read("docs/SYNC.md");
+  const gateSaysKillSwitch = /未设置\s*⇒\s*\*\*默认开\*\*|Some\("0"\)|显式\s*`0\/false\/off`/.test(gate);
+  if (!gateSaysKillSwitch) {
+    fail(
+      "src/lib/crdt/a1Gate.ts 里读不到「未设置＝默认开 / 显式 0 才关」的口径 —— " +
+        "要么口径真的变了，要么注释改了；变口径就要同步本节判据与 docs/SYNC.md",
+    );
+  }
+  if (!sync.includes("新空间默认开")) {
+    fail(
+      "docs/SYNC.md 的 A1 段没有写「新空间默认开」—— 现行默认值是「新空间开、老空间关」" +
+        "（owner 2026-11-30），用户读这页会得到相反结论",
+    );
+  }
+  if (/A1，实验，默认关|默认关闭；不开时/.test(sync)) {
+    fail(
+      "docs/SYNC.md 仍写着「A1，实验，默认关 / 默认关闭」—— 与 2026-11-30 拍板（新空间默认开、老空间关）相反",
+    );
+  }
+}
+
 if (failures.length) {
   console.error("文档事实门禁未通过：");
   for (const f of failures) console.error(`  ✗ ${f}`);
@@ -123,5 +156,6 @@ if (failures.length) {
 }
 console.log(
   `✓ 文档事实与代码一致：${GATES.length} 条门禁（全部在 ${FACTS_FILE} 里有名字）` +
-    `＋ 能力/命令数一致 ＋ 各门禁读数下限与 tests/baseline.json 逐字一致`,
+    `＋ 能力/命令数一致 ＋ 各门禁读数下限与 tests/baseline.json 逐字一致` +
+    ` ＋ A1 默认值口径（docs/SYNC.md ↔ src/lib/crdt/a1Gate.ts）`,
 );

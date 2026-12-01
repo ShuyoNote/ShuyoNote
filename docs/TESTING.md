@@ -97,7 +97,7 @@ node scripts/test-report.mjs --group mobile    # mobile-layout + mobile-overlays
 | contract | `check-crdt-plane` | **混版本共存的地基被拆**：`content_json` 不再是 JSON（TEXT）／CRDT 状态混进它／Rust 引入 Yjs／转换或合成长出第二份实现 ⇒ **老客户端的页打不开** ✗ |
 - `check-ci-rust-groups` —— **CI 的两份 `--only` 并集必须 == 注册表 rust 组**：
   2026-11-21 拆 job 后新增。挡「拆完没人跑」的假绿（往 rust 组加门禁时只改一处 ⇒ CI 全绿但少验一条）。
-| contract | `check-doc-facts` | 文档里的**机器事实**（门禁条数／能力条数／命令数）与代码脱节：这类数字靠人抄，抄错不报错，只会让照文档做的人做到一半发现文档是旧的。它还要求**每条门禁都在本表里有名字**（上线当天抓到 7 条漏写） |
+| contract | `check-doc-facts` | 文档里的**机器事实**（门禁条数／能力条数／命令数）与代码脱节：这类数字靠人抄，抄错不报错，只会让照文档做的人做到一半发现文档是旧的。它还要求**每条门禁都在本表里有名字**（上线当天抓到 7 条漏写）；**2026-12-01 起还核 A1 默认值口径**：`docs/SYNC.md` 必须写「新空间默认开」且不得再出现「A1，实验，默认关」，与 `src/lib/crdt/a1Gate.ts` 的 kill-switch 口径同源（来由：代码改了默认值、用户读的那页没改，说法正好相反） |
 | contract | `check-api-surface-version` | **改接口不升 `apiVersion`**（id／kind／scope／permission 变化 ⇒ 外部程序无信号坏掉）；指纹刻意**不含 desc**（改文案不算破坏接口），`--update` 是文档化出口 |
 | contract | `check-generated-artifacts` | **生成物不自证来源 / 已标脏 / 不可重建**：逐个 `_generated/*.md` 要求「来源路径 ＋ 来源 sha256（与当前源一致）＋ 生成命令且脚本存在」；将来新增生成物**自动被管** |
 | contract | `check-workflow-yaml` | workflow 里"裸标量以 `:` 结尾"⇒ 非法 YAML ⇒ 0 个 job 的红 run（2026-09-12：49 次 push 全红无人察觉）＋ 跑了 `--prepare` 的 job 必须**自己**交接私有 `CARGO_HOME`（2026-09-25：隔离后少这一次交接，Android 自检包在 step 23 如实 panic；按 job 切，按文件找会假绿） |

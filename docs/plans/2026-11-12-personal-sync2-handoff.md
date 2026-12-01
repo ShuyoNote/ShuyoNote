@@ -49,9 +49,11 @@ relay：7ab13cbc（TLS 热重载实际 24 小时 / days_left 启动时算一次 
 ## 1. 当前版本
 
 ```text
-ShuyoNote  dev = **c29c2a63**（2026-11-22；两远端已同步）
-           main = **c29c2a63**（2026-11-22；两远端已同步）
-           tag  = **v2.1.16**（annotated 1a62a75e → c109299a；c109299a 是 main 的祖先）
+ShuyoNote  dev / main / tag：**不要在这里手抄 SHA**（会立刻过期）—— 现场用这三条命令读：
+             `git rev-parse --short dev main` ／ `git tag --sort=-creatordate | head -1`
+             ／ `git rev-list --count main..dev`（dev 领先 main 多少笔）
+             2026-12-01 读数：tag=v2.1.16 ｜ main=98a5f157 ｜ dev 领先 main 67 笔
+             口径与逐项状态见 [个人版进展复核（2026-12-01）](2026-12-01-personal-edition-status-review.md) §1
            ⚠️ 这三行是**读数不是承诺**：判据 = `git rev-parse --short=8 HEAD main` ＋
               `git ls-remote origin|github refs/heads/dev|main`（⛔ 别照抄；读完再写）
 relay      main = 7ab13cbc（2026-11-22 文档纠真；两远端已推）
