@@ -56,6 +56,15 @@ export interface NoteState {
    */
   loadPages: (opts?: { restoreSpaceId?: string }) => Promise<void>;
   openPage: (id: string) => Promise<void>;
+  /**
+   * ⭐ 2026-12-01（U4 尾巴①）：**换掉当前页的编辑器内容**（裁决/外部写之后用）。
+   *
+   * 与 `openPage` 的区别：**同 id 也要重新载入**（`openPage` 对同一个 id 不会重绑编辑器）。
+   * 实现：重读页面行 + **`pageReloadSeq` 自增**；`Editor` 的绑定 effect 把它算进依赖 ⇒ 重绑。
+   */
+  reloadPage: (id: string) => Promise<void>;
+  /** 每次 `reloadPage` 自增；`Editor` 依赖它来重绑（不需要读它的值，只要变化）。 */
+  pageReloadSeq: number;
   /** 关掉当前打开的页（移动端切空间后要回列表，而不是自动打开上次那一页）。 */
   closePage: () => void;
   /**
@@ -105,6 +114,7 @@ export interface NoteState {
 export const useNotes = create<NoteState>((set, get) => ({
   pages: [],
   currentId: null,
+  pageReloadSeq: 0,
   current: null,
   loading: false,
   error: null,
@@ -175,6 +185,16 @@ export const useNotes = create<NoteState>((set, get) => ({
   },
 
   closePage: () => set({ currentId: null, current: null }),
+
+  reloadPage: async (id) => {
+    try {
+      const current = await api.getPage(id);
+      set((s) => ({ currentId: id, current, pageReloadSeq: (s.pageReloadSeq ?? 0) + 1 }));
+      emitHostEvent("page.opened", { pageId: id });
+    } catch (e) {
+      set({ error: String(e) });
+    }
+  },
 
   openPage: async (id) => {
     try {

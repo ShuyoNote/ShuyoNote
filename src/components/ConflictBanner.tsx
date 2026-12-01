@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api } from "../lib/api";
+import { useNotes } from "../store/notes";
 import { conflictSummary } from "../lib/conflictAdvice";
 import { conflictRowAdvice, conflictShapeFromRow } from "../lib/conflictShape";
 import { confirmDialog } from "../store/confirm";
@@ -73,6 +74,10 @@ export function ConflictBanner({ pageId }: { pageId: string }) {
       await clearStaleCrdtState();
       toast(t("conflicts.resolved"), "success");
       refresh();
+      // ⭐ 2026-12-01（U4 尾巴①）：裁决已经把选中的那一侧**写回页面**，但打开着的编辑器
+      //   仍显示旧内容（真机 AMD 反馈："点完要重开页面才看到"）。这里显式要求重载：
+      //   同 id 也重绑（`reloadPage` 自增 `pageReloadSeq`），编辑器会用落盘内容重新水合。
+      void useNotes.getState().reloadPage(pageId);
     } catch (e) {
       toast(String(e), "error");
     }

@@ -104,6 +104,22 @@ describe("ConflictBanner（阶段 1 · 冲突提示条）", () => {
     expect(resolvePageConflict).toHaveBeenCalledWith("c1", "local");
   });
 
+  it("③b 裁决后**要求重载页面**（U4 尾巴①：原先要用户自己重开才看到新内容）", async () => {
+    listPageConflicts.mockResolvedValue([ROW]);
+    resolvePageConflict.mockResolvedValue(null);
+    const { useNotes } = await import("../store/notes");
+    const spy = vi.spyOn(useNotes.getState(), "reloadPage").mockResolvedValue(undefined);
+    try {
+      await render();
+      await act(async () => {
+        buttons()[1].click();
+      });
+      expect(spy).toHaveBeenCalledWith("p1");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("④ 裁决之后重新读 ⇒ 未决没了就整条消失", async () => {
     listPageConflicts.mockResolvedValue([ROW]);
     resolvePageConflict.mockResolvedValue(null);

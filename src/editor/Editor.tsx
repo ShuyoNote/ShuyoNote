@@ -512,6 +512,9 @@ function PageCrdtBinding({
   blockIds: { current: Map<string, string> };
 }) {
   const [editor] = useLexicalComposerContext();
+  // ⭐ 2026-12-01（U4 尾巴①）：裁决/外部写之后要**强制重绑**（同 id 也要换内容）。
+  //   `reloadPage` 会自增它 ⇒ 下面的 effect 重跑 ⇒ 用新的落盘内容重新水合。
+  const reloadSeq = useNotes((s) => s.pageReloadSeq ?? 0);
 
   useEffect(() => {
     if (!pageId) return;
@@ -661,10 +664,11 @@ function PageCrdtBinding({
       binding?.dispose();
       binding = null;
     };
-    // ⚠️ 依赖刻意只有 `pageId`：`editor`/`blockIds` 由 composer 与本组件同生命周期持有，
-    //    把它们放进依赖会让每次渲染都重绑（那会反复重建血统）。
+    // ⚠️ 依赖刻意只有 `pageId` 与 `reloadSeq`：`editor`/`blockIds` 由 composer 与本组件同生命周期持有，
+    //    把它们放进依赖会让每次渲染都重绑（那会反复重建血统）；`reloadSeq` 只在
+    //    **显式要求重载**（裁决 / 外部写）时变化 ⇒ 那一次重绑是有意的。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageId]);
+  }, [pageId, reloadSeq]);
 
   return null;
 }
