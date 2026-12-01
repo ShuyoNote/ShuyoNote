@@ -24,6 +24,31 @@
 
 use crate::plugins;
 
+/// ⭐ **2026-12-01（MCP 规划：软限流）**：每个外部会话最近 60 秒的调用时间戳。
+///
+/// 只用于**提示**（超 `cap_limits::MCP_CALLS_PER_MIN_SOFT` ⇒ 响应加 `rate_hint` ＋ 一行 `eprintln`），
+/// ⛔ **不拒绝**：批处理天然高频，硬限会打断合法用法；真滥用再加硬限（那时也有读数）。
+fn rate_window(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>> {
+    static WINDOW: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>>,
+    > = std::sync::OnceLock::new();
+    WINDOW.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// 记一次调用，返回"最近 60 秒内第几次"（从 1 开始）。
+pub(crate) fn note_call_for_rate(session_id: &str) -> usize {
+    let now = std::time::Instant::now();
+    let mut guard = match rate_window().lock() {
+        Ok(g) => g,
+        Err(e) => return e.into_inner().len(), // 锁中毒：退化成"不判"，⛔ 不 panic
+    };
+    let v = guard.entry(session_id.to_string()).or_default();
+    v.retain(|t| now.duration_since(*t).as_secs() < 60);
+    v.push(now);
+    v.len()
+}
+
 /// **只读工具清单**（M1 的 8 条 ✓）—— 直接**内嵌生成物** ✓。
 ///
 /// ⚠️ 为什么不在这里手写一份（或从注册表现算一份）：`capabilities/mcp-tools.json` 是
@@ -158,6 +183,15 @@ pub(crate) fn handle_external_call_with(
     // ⭐ 2026-10-31：`pages.search` 的信封要如实给 `truncated` ⇒ 外部面替它**多取一条**
     // （能力面保持裸数组，插件面契约不动；见 [`search_probe_args`]）。
     let (dispatch_args, search_want) = search_probe_args(method, args_json);
+    // ⭐ 2026-12-01（软限流）：先记一次调用；只提示不拒绝（口径见 `cap_limits::MCP_CALLS_PER_MIN_SOFT`）。
+    let calls_last_min = note_call_for_rate(session_id);
+    let rate_hot = calls_last_min > crate::cap_limits::MCP_CALLS_PER_MIN_SOFT;
+    if rate_hot {
+        eprintln!(
+            "[mcp] rate_hint：会话 {session_id} 最近 60 秒第 {calls_last_min} 次调用（阈值 {}，⚠️ 仅提示不拒绝）",
+            crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
+        );
+    }
     // ① 跑这次调用，并把**它产出的草稿**收上来 ✓（外部路以前没人取 ⇒ 静默丢掉 ✗）
     let (out, drafts) = plugins::with_fresh_drafts(|| {
         plugins::with_external_caller(session_id, granted, || {
@@ -178,7 +212,14 @@ pub(crate) fn handle_external_call_with(
         })
     });
     if drafts.is_empty() {
-        return out;
+        // 只读调用也带提示（读面同样可能被死循环刷）；失败结果原样透出，不因提示而改错误。
+        return out.map(|s| {
+            if rate_hot {
+                inject_rate_hint(&s, calls_last_min)
+            } else {
+                s
+            }
+        });
     }
     // ② 交出去 ✓；③ 回给 agent 的话**如实**（是「待确认」就不许说成「已写入」✗）
     let source = format!("external:{session_id}");
@@ -231,6 +272,15 @@ pub(crate) fn handle_external_call_with(
         // ⭐ **2026-12-01（MCP 规划：关窗回执）**：本仓「关窗」＝隐藏到托盘（进程与前端都还在），
         //   用户看不到确认框 ⇒ agent 不能把 `drafted:true` 读成"马上落库"。
         //   只在**窗口不可见**时补两个字段；`note` 已有更具体的（delivered:false）就不覆盖。
+        if rate_hot {
+            obj.insert(
+                "rate_hint".into(),
+                serde_json::Value::String(format!(
+                    "本会话最近 60 秒第 {calls_last_min} 次调用（阈值 {}）—— 只是提示，不会拒绝",
+                    crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
+                )),
+            );
+        }
         if !crate::frontend_tool::is_window_visible() {
             obj.insert("window_visible".into(), serde_json::Value::Bool(false));
             // 能力层常常已经写了一句「草稿已生成，用户确认后才落库」——那句**没说窗口是隐藏的**
@@ -247,6 +297,26 @@ pub(crate) fn handle_external_call_with(
         }
     }
     Ok(v.to_string())
+}
+
+/// ⭐ **2026-12-01（软限流）**：给结果对象补一个 `rate_hint`（数组/非对象一律原样返回）。
+///
+/// 只加提示、**不改数据**：批处理类工具的数组结果照旧是数组，agent 不会因为多一个字段就不认识。
+fn inject_rate_hint(out: &str, calls_last_min: usize) -> String {
+    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(out) {
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert(
+                "rate_hint".into(),
+                serde_json::Value::String(format!(
+                    "本会话最近 60 秒第 {calls_last_min} 次调用（阈值 {}）—— 只是提示，不会拒绝；\
+                     如果是死循环请自己收敛，批处理不受影响",
+                    crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
+                )),
+            );
+            return v.to_string();
+        }
+    }
+    out.to_string()
 }
 
 /// `pages.search` 的 limit 默认值 —— 与 `plugins::dispatch_capability` 里
@@ -510,6 +580,34 @@ mod tests {
     }
 
     /// 权限不够时**点名缺哪个** ✓ —— 与插件那条路**同一份**消息与错误码 ✓（判定只有一处 ✓）。
+    #[test]
+    /// ⭐ **2026-12-01（MCP 软限流）**：只提示、不拒绝，且**不改坏数组结果**。
+    #[test]
+    fn rate_hint_is_advisory_and_never_breaks_array_results() {
+        // ① 对象结果 ⇒ 加字段（其它字段原样）
+        let obj = r#"{"ok":true,"result":[1,2]}"#;
+        let hinted = inject_rate_hint(obj, 241);
+        let v: serde_json::Value = serde_json::from_str(&hinted).unwrap();
+        assert_eq!(v["ok"], serde_json::json!(true), "原字段不许动：{hinted}");
+        assert_eq!(v["result"], serde_json::json!([1, 2]));
+        let hint = v["rate_hint"].as_str().unwrap_or_default();
+        assert!(hint.contains("241"), "提示里要有本次计数：{hint}");
+        assert!(hint.contains("不会拒绝"), "提示必须说清『不拒绝』：{hint}");
+
+        // ② 数组结果（读面裸数组）⇒ **原样返回**（多一个字段会让客户端解析失败）
+        let arr = r#"[{"id":"a"},{"id":"b"}]"#;
+        assert_eq!(inject_rate_hint(arr, 300), arr);
+
+        // ③ 非 JSON / 错误体 ⇒ 原样返回（不因提示改错误）
+        let err = "permission_denied: 需要权限 write:pages";
+        assert_eq!(inject_rate_hint(err, 300), err);
+
+        // ④ 阈值内不提示：计数函数本身可核（同会话连续 3 次 ⇒ 递增）
+        let s = format!("rate-test-{}", std::process::id());
+        assert!(note_call_for_rate(&s) >= 1);
+        assert!(note_call_for_rate(&s) >= 2);
+    }
+
     #[test]
     fn missing_permission_is_denied_by_the_same_judgement() {
         let session = "sdk-denied-1";

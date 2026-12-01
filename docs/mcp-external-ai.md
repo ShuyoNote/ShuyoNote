@@ -240,3 +240,18 @@ ShuyoNote 内置一个**本机 MCP 通道**：外部 AI 客户端（支持 MCP �
 - 2026-10-29：只读扩容（B1b）—— MCP 工具 **18 → 20**（读面 16 / 写面 4）：新增 `db_schema`（数据库的列/视图/关系列；公式列 `isFormula:true`、汇总列 `isRollup:true`，**只标类型不计算**）与 `db_rows`（行数据，**只给原始值**，⛔ 不重算公式/汇总；简单 `where` 白名单 ＋ `limit`/`offset` 分页在宿主侧执行，响应体超 200 KB 如实标 `truncated`）。`apiVersion` 1.3.0 → **1.4.0**。
 - 2026-10-29：只读扩容（B1a）—— MCP 工具 **13 → 18**（读面 14 / 写面 4）：新增 `page_current`、`pages_count`、`tags_list`、`properties_list`、`pages_tree`（一次给出整棵空间树，超限如实标 `truncated`）。`coverage_report` **仍不在** MCP 面上（它是应用内 AI 宿主能力，接 MCP 需要前端桥，留待后续）。`apiVersion` 1.2.0 → **1.3.0**。
 - 2026-10-29：首版（配合 `pages_get` 的 `rev`＋块锚点、`.shuyodoc` 导出导入落地后的对外说明）。
+
+## 11. 调用频率（软限流，2026-12-01）
+
+```text
+· 每个会话最近 60 秒的调用次数会被计数；超过阈值（**240 次/分钟**）时：
+    - 响应里多一个 `rate_hint` 字段（说明"第 N 次调用，只是提示"）；
+    - 应用 stderr 记一行 `[mcp] rate_hint：…`；
+  ⛔ **不会拒绝**：批处理（整空间导出、遍历页面）天然高频，硬限会打断合法用法。
+· 数组类结果（如 `pages_list` 的裸数组）**不会**被塞字段 —— 那会破坏客户端解析；
+  提示只加在对象结果上。
+· 真出现滥用（某客户端死循环）再谈硬限；届时用审计与 `rate_hint` 的读数决定阈值。
+```
+
+证据/判据：`src-tauri/src/mcp_host.rs` 的 `rate_hint_is_advisory_and_never_breaks_array_results`
+（对象加字段／数组原样／错误体原样／计数递增）；阈值常量在 `src-tauri/src/cap_limits.rs`。
