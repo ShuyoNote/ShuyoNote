@@ -84,9 +84,28 @@ for (const f of codeFiles) {
 }
 
 // ── ③ ⭐ 不许低于当前桌面号（R204 ✓）──
+//
+// ⭐ 2026-12-01（owner：**移动版暂停、先发桌面版**）：唯一例外是**计划内**的桌面独发 ——
+//   此时移动版号**合法地落后**（没有新 APK 产出，手机上的仍是上一版）。
+//   判据不靠"某个人记得"，而是要求**这一版的 CHANGELOG 段自己写明**「移动端发版按计划暂停」
+//   ⇒ 例外有据可查；顺带把"桌面版发布却没写说明"这种情况也挡掉。
 const desktop = String(JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf8")).version || "");
 if (mobileVersion && desktop && cmp(mobileVersion, desktop) < 0) {
-  findings.push(`移动版号 ${mobileVersion} **低于**桌面号 ${desktop} ⇒ ⛔ 不许往回跳 ✗（R204：手机上装的是 ${desktop.split(".").slice(0, 2).join(".")}.x ✓）`);
+  const changelog = readFileSync(resolve(REPO_ROOT, "CHANGELOG.md"), "utf8");
+  const segStart = changelog.indexOf(`## [${desktop}]`);
+  const segEnd = segStart < 0 ? -1 : changelog.indexOf("\n## [", segStart + 1);
+  const segment = segStart < 0 ? "" : changelog.slice(segStart, segEnd < 0 ? undefined : segEnd);
+  const declaredPause = /移动端发版按计划暂停|移动版暂停/.test(segment);
+  if (declaredPause) {
+    console.log(
+      `· 本次为**桌面独发**（CHANGELOG [${desktop}] 段已声明移动端暂停）⇒ 移动版号 ${mobileVersion} 允许落后桌面号 ${desktop}`,
+    );
+  } else {
+    findings.push(
+      `移动版号 ${mobileVersion} **低于**桌面号 ${desktop} ⇒ ⛔ 不许往回跳 ✗（R204：手机上装的是 ${desktop.split(".").slice(0, 2).join(".")}.x ✓）` +
+        `；若本次**计划内不发**移动版，请在 CHANGELOG 的 [${desktop}] 段写明「移动端发版按计划暂停」`,
+    );
+  }
 }
 
 if (findings.length) {

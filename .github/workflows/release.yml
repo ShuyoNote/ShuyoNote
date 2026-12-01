@@ -474,6 +474,10 @@ jobs:
     #
     # **只出 APK，不出 AAB**：AAB 是给 Play 上架用的，而且 apksigner **签不了 AAB**
     # （AAB 是 jarsigner 的世界）——出个签不了的 AAB 既不能装也不能验指纹，纯负担。
+    # ⭐ 2026-12-01（owner：移动版暂停、先发桌面版）：唯一例外是**计划内**的桌面版发布 ——
+    #   仓库变量 `SHUYONOTE_SKIP_ANDROID=1` 显式声明时本 job 跳过；此时 `release` 放行，
+    #   并在正文自动加「未附 Android」说明。⛔ 只有 skipped 放行，failure 仍然阻断整套发版。
+    if: ${{ vars.SHUYONOTE_SKIP_ANDROID != '1' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -878,6 +882,8 @@ jobs:
 
   release:
     needs: [build, android]
+    # 只有「build 成功 且 android 成功或**计划内跳过**」才发；android 真失败仍会拦下（口径不变）
+    if: ${{ always() && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       # ⭐ 2026-10-07（v1.92.5 实测踩到 ✗）：这个 job **原先没有 checkout** —— 它只需要下载构建产物 ✓，
@@ -917,6 +923,10 @@ jobs:
           # ⭐ 2026-11-17：macOS 因 Apple 协议 403 暂不随包（owner 拍板先发三平台）
           #   ⇒ 真相是"本次没有 dmg"：正文必须**大声**标注缺件，⛔ 不许静默少一个平台。
           DMG_N=$(find . -type f -name '*.dmg' | wc -l | tr -d ' ')
+          # ⭐ 2026-12-01：计划内桌面版发布 ⇒ 正文必须**大声**写明「未附 Android」（⛔ 不静默少平台）
+          if [ "$APK_N" -eq 0 ]; then
+            BODY_MD="$BODY_MD$(printf '\n\n%s' '⚠️ **本次未附 Android 安装包**：移动端发版按计划暂停（桌面版先行）；需要 Android 版请继续用上一版。')"
+          fi
           if [ "$DMG_N" -eq 0 ]; then
             BODY_MD="$BODY_MD$(printf '\n\n%s' '⚠️ **本次未附 macOS 安装包**：Apple 开发者协议未生效（notarytool 返 403 required agreement），macOS 版补发后另行公告。')"
           fi
@@ -943,19 +953,26 @@ jobs:
           # 两处对不上时，find 少一项、循环少一轮、Release 照样成功——只是**静默缺件**。
           # 所以这里先按同一模式独立数一遍，数量不对就直接失败，不让"少个包"伪装成成功。
           APK_N=$(find . -type f -name 'ShuyoNote_*_android-arm64-release.apk' | wc -l | tr -d ' ')
-          [ "$APK_N" -eq 1 ] || {
+          # ⭐ 2026-12-01（owner：移动版暂停、先发桌面版）：桌面版发布时 APK **计划内缺席**（0 个）✓；
+          #   其余情况仍要求**恰好 1 个**（选择器与 android job 文件名对不上 ⇒ 静默缺件 ⇒ 必须红）。
+          DESKTOP_ONLY="${{ vars.SHUYONOTE_SKIP_ANDROID }}"
+          if [ "$APK_N" -eq 0 ] && [ "$DESKTOP_ONLY" = "1" ]; then
+            echo "· 桌面版发布：Android 产物按计划缺席（⛔ 不是缺件；正文会说明）"
+          elif [ "$APK_N" -ne 1 ]; then
             echo "❌ 期望恰好 1 个 Android 发版 APK，实际 $APK_N 个：选择器与 android job 的文件名对不上？"
             find . -type f -name '*.apk' -print || true
             exit 1
-          }
+          fi
           # 同理断言 sha256 sidecar 也在（它是"应用内更新清单里那个 signature 从哪来"的凭据，
           # 缺了它 update/发布时就只能靠人手算——正是最容易漏的那一步）。
           SHA_N=$(find . -type f -name 'ShuyoNote_*_android-arm64-release.apk.sha256' | wc -l | tr -d ' ')
-          [ "$SHA_N" -eq 1 ] || {
+          if [ "$SHA_N" -eq 0 ] && [ "$DESKTOP_ONLY" = "1" ] && [ "$APK_N" -eq 0 ]; then
+            echo "· 桌面版发布：APK 的 .sha256 也按计划缺席"
+          elif [ "$SHA_N" -ne 1 ]; then
             echo "❌ 期望恰好 1 个 Android APK 的 .sha256，实际 $SHA_N 个：android job 的指纹步骤没产出？"
             find . -type f -name '*.sha256' -print || true
             exit 1
-          }
+          fi
           found=0
           while IFS= read -r f; do
             # `-f`：HTTP >=400 时 curl 以非 0 退出。**这不是风格问题**——原先只写 `-s`

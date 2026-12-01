@@ -39,6 +39,9 @@ const argOf = (f) => {
 // ⚠️ `--ci-sha` 是**证据通道**：只跑第 4 条（Rust 判据）。它必须先把前面那些
 //    "线上资产/两个 Web 入口" 的判据关掉 —— 否则证据里会混进与这条判据无关的红 ✓。
 const CI_ONLY = process.argv.includes("--ci-sha");
+// ⭐ 2026-12-01（owner：移动版暂停、先发桌面版）：`--desktop-only` ⇒ **Android 产物按计划缺席**，
+//    不当作缺件；但**必须大声打印**一行，⛔ 不静默少一个平台（与本文件一贯口径一致）。
+const DESKTOP_ONLY = process.argv.includes("--desktop-only");
 const SKIP_REMOTE = process.argv.includes("--skip-remote") || CI_ONLY;
 const DEEP = process.argv.includes("--deep");
 const PINNED_IP = argOf("--pinned-ip") ?? process.env.GH_PINNED_IP ?? "";
@@ -196,9 +199,15 @@ if (!SKIP_REMOTE) {
       const need = [
         `ShuyoNote_${VERSION}_x64-setup.exe`,
         `ShuyoNote_${VERSION}_amd64.deb`,
-        `ShuyoNote_${VERSION}_android-arm64-release.apk`,
-        `ShuyoNote_${VERSION}_android-arm64-release.apk.sha256`,
       ];
+      if (DESKTOP_ONLY) {
+        console.log("  · 本次为**桌面版发布**：Android 产物按计划暂停（⛔ 不是缺件；见 CHANGELOG 的「移动端暂停」说明）");
+      } else {
+        need.push(
+          `ShuyoNote_${VERSION}_android-arm64-release.apk`,
+          `ShuyoNote_${VERSION}_android-arm64-release.apk.sha256`,
+        );
+      }
       for (const n of need) ok(names.includes(n), `Release 含资产 ${n}`);
       // **与通道互证**：通道里的 android 指纹必须等于 Release 上那份 .sha256
       const sidecar = (rel.assets ?? []).find((a) => a.name.endsWith(".apk.sha256"));
