@@ -66,3 +66,23 @@ F4【待定·文档】两层命名/形状不同，排障时容易踩（这次踩
 写路径有 dryRun ＋ 草稿 ＋ 审计三道，错误码稳定且可读（F1 修完对外部更友好）。
 待完善的只有两条小的（F3 旧工具名并存、F4 两层命名文档），都不影响正确性与安全。
 ```
+
+## 6. 2026-12-01 17:2x 全量回归（改完软限流/回执/描述去重之后再跑一遍）
+
+```text
+真机（随包 Rust 桥 mcp-bin\shuyonote-mcp.exe → App /call），13 项全过：
+  ① 握手 serverInfo=shuyonote-bridge / 2024-11-05
+  ② 工具面 **61 个**（读 34 ＋ 写 27）
+  ③ 旧名 pages_importMarkdown：描述里 deprecated **只出现 1 次**（今天修掉的重复前缀）
+  ③b pages_update 描述同样不再重复
+  ④ pages_list 真数据 253 字符 ｜ ④b spaces_list 回 **10 个空间**
+  ⑤ 写面 `drafted:true` ＋ draftId，且 `awaiting_confirm` 与 `auto_apply` 恰好互补
+  ⑥ 未知工具 → -32602 ｜ ⑦ 缺参 → -32000 bad_args
+  ⑧ 并发 3 请求都回
+  ⑨ 软限流：连刷 **250 次**全部成功（HTTP 200，**不拒绝**）；
+     第 241 次起 App stderr 出现 `[mcp] rate_hint：会话 … 第 N 次调用（阈值 240）`（实测 17 行）；
+     对象结果带 `rate_hint`；**工具面的裸数组（pages_list）保持原样**，提示不塞进数组。
+运输层（另跑一遍）：坏 Origin 403 ｜ 坏 Host 403 ｜ 无 token 401 ｜ 错 token 401 ｜ 非 /call 404 ｜
+  3MB body 被拒（用 fetch 读到 RST，用 node:http 读到 413 too_large —— 是客户端读法差异，不是产品问题）。
+草稿状态机：`drafts_status` 能查到 `state:"applied"`（auto_apply 档下异步落库后被读到）。
+```
