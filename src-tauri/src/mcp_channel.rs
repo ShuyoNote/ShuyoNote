@@ -1242,8 +1242,16 @@ pub(crate) fn ensure_bridge_copy_in(
     let dir = bridge_user_dir(app_data);
     std::fs::create_dir_all(&dir).ok()?;
     let dst_bin = dir.join(bridge_bin_name());
-    let size = |p: &std::path::Path| std::fs::metadata(p).ok().map(|m| m.len());
-    if size(&src_bin) != size(&dst_bin) {
+    // ⭐ **2026-12-01（MCP 深度检查发现）**：原先只比**文件大小** —— 同一尺寸、不同内容的桥
+    //   （改编译参数/小修后长度刚好一样）就**永远不会被换掉**，而客户端配置指向的正是这份副本。
+    //   改成比**内容**（268KB 读一次，只发生在启动时，成本可忽略）。
+    let same_content = |a: &std::path::Path, b: &std::path::Path| -> bool {
+        match (std::fs::read(a), std::fs::read(b)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false, // 读不动就当"不同" ⇒ 走复制（复制失败也不会更糟）
+        }
+    };
+    if !same_content(&src_bin, &dst_bin) {
         let tmp = dir.join(format!("{}.new", bridge_bin_name()));
         let _ = std::fs::remove_file(&tmp);
         std::fs::copy(&src_bin, &tmp).ok()?;
@@ -1272,7 +1280,8 @@ pub(crate) fn ensure_bridge_copy_in(
         let s = src_dir.join(extra);
         if s.is_file() {
             let d = dir.join(extra);
-            if size(&s) != size(&d) {
+            // 同一口径：比内容而不是比大小（见上面 `same_content` 的理由）。
+            if !same_content(&s, &d) {
                 let _ = std::fs::copy(&s, &d);
             }
         }
@@ -1935,6 +1944,21 @@ mod bridge_path_tests {
         let updated = ensure_bridge_copy_in(&app, Some(&res)).expect("升级后也要成功");
         assert_eq!(updated, copy, "升级不能换路径（客户端配置不失效）");
         assert_eq!(std::fs::read(&copy).unwrap(), b"bridge-bytes-v2-longer");
+
+        // ⭐ 2026-12-01（MCP 深度检查）：**同尺寸、不同内容**也必须替换 ——
+        //   原先只比文件大小 ⇒ 这种"改了几字节"的升级永远换不掉，而客户端配置指向的正是这份副本。
+        std::fs::write(&src, b"bridge-bytes-v3-longer").unwrap(); // 与上一版**等长**
+        assert_eq!(
+            std::fs::metadata(&src).unwrap().len(),
+            b"bridge-bytes-v3-longer".len() as u64
+        );
+        let same_len = ensure_bridge_copy_in(&app, Some(&res)).expect("等长升级也要成功");
+        assert_eq!(same_len, copy, "等长升级同样不能换路径");
+        assert_eq!(
+            std::fs::read(&copy).unwrap(),
+            b"bridge-bytes-v3-longer",
+            "⛔ 只比大小的实现会在这里静默留在旧内容"
+        );
 
         // 解析优先用用户目录复制件（哪怕资源目录里也有、exe 旁边也有仓库）
         assert_eq!(
