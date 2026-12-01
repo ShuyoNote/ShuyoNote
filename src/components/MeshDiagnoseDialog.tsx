@@ -47,6 +47,11 @@ export interface MeshDiagnoseDialogProps {
   history?: SyncHistoryRow[] | null;
   /** 重新读一次 `lan_status`（由面板提供，⛔ 本组件不直接碰 api ✗）。 */
   onReload: () => Promise<void> | void;
+  /**
+   * ⭐ 2026-12-01（第二步）：**"需要你动手"那一组直给「立即同步」**，不用读完长句再自己去下面点。
+   * ⛔ 组件仍不碰 api —— 这个回调由面板注进来（和 `onReload` 同一条口径）。
+   */
+  onSyncNow?: () => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -73,7 +78,13 @@ function statusTone(level: DiagnoseItem["level"]): "ok" | "warn" | "err" {
  * 现在：标题相同时合成一张（标题后带「N 台」），展开后逐台列**差异**（谁、差多少）；
  * `next` 全相同时只印一次（在簇上），不同时才提示"逐台看"。
  */
-function ClusterCard({ cluster }: { cluster: DiagnoseCluster }) {
+function ClusterCard({
+  cluster,
+  onSyncNow,
+}: {
+  cluster: DiagnoseCluster;
+  onSyncNow?: () => Promise<void> | void;
+}) {
   const multi = cluster.items.length > 1;
   return (
     <details
@@ -99,7 +110,10 @@ function ClusterCard({ cluster }: { cluster: DiagnoseCluster }) {
           <ul style={{ margin: 0, paddingInlineStart: "18px" }}>
             {cluster.items.map((it) => (
               <li key={it.key} data-testid={`mesh-diagnose-item-${it.key}`}>
-                {it.subject ? <span className="sync-hint">{it.subject}：</span> : null}
+                {/* ⭐ 2026-12-01：subject 可能就是 reason 的前缀（"对端 2：…"）⇒ 去重，别印两遍 */}
+                {it.subject && !it.reason.startsWith(it.subject) ? (
+                  <span className="sync-hint">{it.subject}：</span>
+                ) : null}
                 {/* 原因可能含后端原文（行内 Markdown）⇒ 过 `inlineMd`，否则屏上出现星号 */}
                 <span className={`sync-status is-${statusTone(it.level)}`}>{inlineMd(it.reason)}</span>
               </li>
@@ -110,7 +124,24 @@ function ClusterCard({ cluster }: { cluster: DiagnoseCluster }) {
             {inlineMd(cluster.items[0].reason)}
           </p>
         )}
-        {cluster.next ? <p className="sync-hint">下一步：{cluster.next}</p> : null}
+        {cluster.next ? (
+          <p className="sync-hint">
+            下一步：{cluster.next}
+            {onSyncNow && (cluster.level === "warn" || cluster.level === "bad") && cluster.next.includes("立即同步") ? (
+              <button
+                type="button"
+                className="sync-mini-btn"
+                style={{ marginLeft: "8px" }}
+                data-testid={`mesh-diagnose-sync-${cluster.key}`}
+                onClick={() => {
+                  void Promise.resolve(onSyncNow()).catch(() => undefined);
+                }}
+              >
+                立即同步
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         {!cluster.next && multi ? (
           <p className="sync-hint">每台的下一步不一样，展开逐台看（上面的行）。</p>
         ) : null}
@@ -126,6 +157,7 @@ export function MeshDiagnoseDialog({
   watermarks,
   history,
   onReload,
+  onSyncNow,
   onClose,
 }: MeshDiagnoseDialogProps) {
   useOverlayScrollLock(open);
@@ -261,7 +293,7 @@ export function MeshDiagnoseDialog({
                 </summary>
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "6px" }}>
                   {sec.clusters.map((c) => (
-                    <ClusterCard key={c.key} cluster={c} />
+                    <ClusterCard key={c.key} cluster={c} onSyncNow={onSyncNow} />
                   ))}
                 </div>
               </details>

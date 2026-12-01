@@ -3385,6 +3385,8 @@ export function SyncPanel({ contentOnly = false }: { contentOnly?: boolean } = {
           watermarks={watermarks}
           history={history}
           onReload={reloadLanForDiagnose}
+          // ⭐ 2026-12-01：体检面板里「需要你动手」那组直给按钮（复用同一条 mesh_sync_now，⛔ 不新开命令）
+          onSyncNow={syncMeshNow}
           onClose={() => setMeshDiagnoseOpen(false)}
         />
       )}
