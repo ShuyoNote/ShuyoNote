@@ -1125,6 +1125,14 @@ export function resolvePageConflict(db: ContentSql, conflictId: string, choice: 
     choice,
     conflictId,
   ]);
+  // ⭐ 2026-12-01（U4 尾巴②）：裁决成功后清掉该页**待并状态**（与 Rust 侧同一口径）。
+  //   冲突路径每轮都 defer ⇒ pending 会累积（真机 6 条）；裁决完那些状态已经判过，留着只会反复再判。
+  //   ⚠️ 只在成功之后清；表不存在（老 Web 库）⇒ 忽略（不是错误）。
+  try {
+    db.run("DELETE FROM page_crdt_pending WHERE page_id = ?", [pageId]);
+  } catch {
+    /* 老库没有这张表：无事可清 */
+  }
 }
 
 /**

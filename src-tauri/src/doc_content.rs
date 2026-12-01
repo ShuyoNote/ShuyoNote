@@ -1340,6 +1340,14 @@ pub fn resolve_page_conflict(
         params![now, conflict_choice_str(choice), conflict_id],
     )
     .map_err(|e| e.to_string())?;
+    // ⭐ **2026-12-01（U4 尾巴②）**：裁决之后**清掉这一页的待并状态**。
+    //
+    // 来由（真机 U4-FINAL-9）：冲突路径每轮都 `defer`（不合并、留待并）⇒ 反复打开/同步会让
+    // `page_crdt_pending` 越积越多（实测 6 条）；裁决完那些状态已经"判过了"，
+    // 留着只会让每次打开再判一遍（有幂等记录兜着不出错，但持续产生噪声）。
+    // ⚠️ 只在**裁决成功之后**清：未裁决时清会丢掉"还没裁决的远端版本"。
+    // ⚠️ 清失败不吞：裁决本身已经落库，这里失败只是噪声没清干净 ⇒ 如实返回错误让调用方知道。
+    crate::page_crdt::clear_pending_states(c, &page_id)?;
     Ok(())
 }
 
@@ -2413,6 +2421,53 @@ mod tests {
         assert!(unresolved_page_conflicts(&c, "p1").unwrap().is_empty());
         // 已决的再裁决 ⇒ 报错（不静默成功）
         assert!(resolve_page_conflict(&c, &id, ConflictChoice::Remote).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⭐ **2026-12-01（U4 尾巴②）**：裁决成功之后**清掉该页待并状态**；
+    /// 未裁决时**不许清**（那会把还没裁决的远端版本丢掉）。
+    #[test]
+    fn resolving_a_conflict_clears_pending_states_only_after_decision() {
+        let (c, dir) = conflict_conn("resolve-pending");
+        let current = jdoc(vec![jblk(Some("b1"), Some(3), "现状")]);
+        insert_conflict_page(&c, "p1", &current);
+        let bytes = vec![1u8, 2, 3];
+        crate::page_crdt::put_pending_state(&c, "p1", 42, &bytes, 0).unwrap();
+        assert_eq!(
+            crate::page_crdt::read_pending_states(&c, "p1")
+                .unwrap()
+                .len(),
+            1
+        );
+
+        record_page_conflicts(
+            &c,
+            "p1",
+            &[BlockConflict {
+                block_id: "b1".into(),
+                reason: ConflictReason::SameRevDifferentContent,
+                local_json: Some(jblk(Some("b1"), None, "A-13").to_string()),
+                remote_json: Some(jblk(Some("b1"), None, "B-13").to_string()),
+            }],
+        )
+        .unwrap();
+        // 只是"记了一条冲突" ⇒ 待并**不该**被清
+        assert_eq!(
+            crate::page_crdt::read_pending_states(&c, "p1")
+                .unwrap()
+                .len(),
+            1,
+            "未裁决时清 pending 会丢掉还没裁决的远端版本"
+        );
+
+        let id = unresolved_page_conflicts(&c, "p1").unwrap()[0].id.clone();
+        resolve_page_conflict(&c, &id, ConflictChoice::Local).unwrap();
+        assert!(
+            crate::page_crdt::read_pending_states(&c, "p1")
+                .unwrap()
+                .is_empty(),
+            "裁决成功后，该页的待并状态应当被清掉（否则每次打开都要再判一遍）"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
