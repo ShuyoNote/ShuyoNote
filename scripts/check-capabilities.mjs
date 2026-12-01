@@ -311,6 +311,15 @@ function dispatchArms(src) {
       else if (ch === ")" || ch === "]" || ch === "}") {
         if (depth === 0) break;
         depth--;
+        // ⭐ 2026-12-01（真机 CI 红）：**块体 arm 的右花括号就是边界** —— 不能等后面的逗号。
+        //   `cargo fmt` 会把块体 arm 末尾的 `},` 格式化成 `}`（标准格式，且 CI 的 rustfmt 门禁**要求**它）。
+        //   原先这里只在 depth===0 时才 break ⇒ 没有逗号时会把**后面几个 arm** 一起吞进来 ⇒
+        //   `files.extract_status` 被误判成"读了 limit/offset"、`files.download` 被误判成"读了 handle"。
+        if (ch === "}" && depth === 0) {
+          out += ch;
+          i++;
+          break;
+        }
       } else if (ch === "," && depth === 0) break;
       out += ch;
     }
