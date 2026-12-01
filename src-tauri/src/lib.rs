@@ -884,6 +884,13 @@ pub fn run() {
             // **永远不碰运行中的桥**（它由外部 MCP 客户端长期占用，Windows 不允许覆盖运行中的 exe）。
             // 老配置仍指向安装目录那份 ⇒ 安装器侧另有「杀掉→改名腾位」兜底（`nsis/file-assoc-hooks.nsh`）。
             // 只在打包形态做（dev 构建继续用仓库里那份）；失败只打一行，行为退回旧口径。
+            // ⭐ 2026-12-01（清理）：**历史残留清理与"是不是打包形态"无关** —— dev 也会清。
+            //   来由：复制/清理原先整段都在 `#[cfg(not(debug_assertions))]` 里 ⇒ 开发机上
+            //   `mcp-bin` 里的旧 `index.mjs` / `paths.mjs` / `.old-*` 永远不会被收掉（实测踩到）。
+            //   复制本身仍只在打包形态做（dev 用仓库里那份）。
+            if let Some(data) = crate::db::app_data_dir_ref() {
+                crate::mcp_channel::cleanup_user_bridge_dir(&data);
+            }
             #[cfg(not(debug_assertions))]
             {
                 let res = app.path().resource_dir().ok();

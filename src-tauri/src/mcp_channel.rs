@@ -1275,33 +1275,78 @@ pub(crate) fn ensure_bridge_copy_in(
             let _ = std::fs::set_permissions(&dst_bin, std::fs::Permissions::from_mode(0o755));
         }
     }
-    // 顺手把 Node 桥的伴随文件也带上（老包/过渡期；缺了不影响 Rust 桥）。
-    for extra in ["index.mjs", "paths.mjs"] {
-        let s = src_dir.join(extra);
-        if s.is_file() {
-            let d = dir.join(extra);
-            // 同一口径：比内容而不是比大小（见上面 `same_content` 的理由）。
-            if !same_content(&s, &d) {
-                let _ = std::fs::copy(&s, &d);
-            }
-        }
-    }
-    // 清掉历史版本留下的副本（best effort：正在跑的那份删不掉 ⇒ 忽略错误，下次启动再清）。
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        let prefix = format!("{}.old-", bridge_bin_name());
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with(&prefix) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
     Some(dst_bin)
+}
+
+/// ⭐ **2026-12-01（清理）**：清掉用户桥目录里的历史残留 —— **与"资源里有没有桥"无关**。
+///
+/// 为什么单独一个函数：开发形态（`target\debug`）里资源目录常常没有 `mcp/shuyonote-mcp.exe`
+/// ⇒ `ensure_bridge_copy_in` 会在第一行就 `return None` ⇒ 里面的清理**根本不会跑**（第一次就踩了）。
+/// 口径（只删三类，⛔ 用户自己放的东西一律不碰）：
+///   ① `<桥名>.old-*` —— 旧版本替换时留下的 exe 备份；
+///   ② `index.mjs` / `paths.mjs` —— 已废弃的 Node 桥伴随文件（现在配置指向 Rust 桥 exe）；
+///   ③ 零碎的版本标记（文件名以数字开头、含点、≤ 8 字节；历史出现过 `2.1.8` 这种）。
+pub(crate) fn cleanup_user_bridge_dir(app_data: &std::path::Path) {
+    let dir = bridge_user_dir(app_data);
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let prefix = format!("{}.old-", bridge_bin_name());
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let is_old_bin = name.starts_with(&prefix);
+        let is_legacy_js = name == "index.mjs" || name == "paths.mjs";
+        // ③ 零碎的版本标记（以数字开头、含点、≤ 8 字节；历史出现过 `2.1.8` 这种）。
+        let is_stale_marker = e
+            .metadata()
+            .map(|m| {
+                m.is_file()
+                    && m.len() <= 8
+                    && name.chars().next().is_some_and(|c| c.is_ascii_digit())
+                    && name.contains('.')
+            })
+            .unwrap_or(false);
+        // ④ **旧方案的版本子目录**（`mcp-bin/<版本>/`，2026-11-07 起改成稳定路径后废弃）：
+        //    只在"里面全是桥的产物"时才整目录删 —— ⛔ 用户往里放过别的东西就不碰。
+        let is_legacy_version_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false)
+            && name.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && name.matches('.').count() >= 2
+            && dir_has_only_bridge_artifacts(&e.path());
+        if is_legacy_version_dir {
+            let _ = std::fs::remove_dir_all(e.path());
+            continue;
+        }
+        if is_old_bin || is_legacy_js || is_stale_marker {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// 这个目录里**只有**桥自己的产物吗（递归口径：只认 exe / 两个 Node 伴生 / `.old-*` 备份）。
+fn dir_has_only_bridge_artifacts(dir: &std::path::Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut any = false;
+    for e in rd.flatten() {
+        any = true;
+        let name = e.file_name().to_string_lossy().to_string();
+        let known = name == bridge_bin_name()
+            || name == "index.mjs"
+            || name == "paths.mjs"
+            || name.starts_with(&format!("{}.old-", bridge_bin_name()));
+        if !known {
+            return false;
+        }
+    }
+    any // 空目录也算"只有桥的产物"（没有用户东西）
 }
 
 /// 生产路径：用应用数据目录复制桥（启动时调；见 `lib.rs` 的 `.setup()`）。
 pub fn ensure_bridge_copy(resource_dir: Option<&std::path::Path>) -> Option<PathBuf> {
     let data = crate::db::app_data_dir_ref()?;
+    // ⭐ 2026-12-01：先清历史残留（与资源目录在不在无关；见 `cleanup_user_bridge_dir` 的说明）
+    cleanup_user_bridge_dir(&data);
     ensure_bridge_copy_in(&data, resource_dir)
 }
 
@@ -1965,6 +2010,58 @@ mod bridge_path_tests {
             resolve_bridge_from(&root.join("nowhere"), Some(&res), Some(&copy)),
             Some(copy.clone()),
             "用户目录复制件必须优先"
+        );
+
+        // ⭐ 2026-12-01（清理）：用户目录里**不再留 Node 桥伴随文件**，且历史残留会被顺手清掉。
+        //   资源目录里**故意放上** index.mjs / paths.mjs ⇒ 老实现会复制过来，新实现不许。
+        std::fs::write(res.join("mcp").join("index.mjs"), b"legacy").unwrap();
+        std::fs::write(res.join("mcp").join("paths.mjs"), b"legacy").unwrap();
+        // 模拟历史残留：`index.mjs`（旧实现复制的）、零字节版本标记、旧 exe 备份
+        let user_dir = app.join("mcp-bin");
+        std::fs::write(user_dir.join("index.mjs"), b"stale").unwrap();
+        std::fs::write(user_dir.join("2.0.9"), b"").unwrap();
+        std::fs::write(
+            user_dir.join(format!("{}.old-123", bridge_bin_name())),
+            b"old",
+        )
+        .unwrap();
+        // 用户自己放的文件：⛔ 不许误删
+        std::fs::write(user_dir.join("keep-me.txt"), b"mine").unwrap();
+
+        // 旧方案的版本子目录：里面只有桥产物 ⇒ 整目录清掉；用户往里面放过东西 ⇒ 不碰
+        let ver_dir = user_dir.join("2.1.8");
+        std::fs::create_dir_all(&ver_dir).unwrap();
+        std::fs::write(ver_dir.join("index.mjs"), b"old").unwrap();
+        let keep_dir = user_dir.join("3.0.0");
+        std::fs::create_dir_all(&keep_dir).unwrap();
+        std::fs::write(keep_dir.join("mine.txt"), b"user").unwrap();
+
+        // 生产入口的顺序是「先 cleanup，再 ensure」——这里照同一条顺序，避免判据与实现各说各话
+        cleanup_user_bridge_dir(&app);
+        let cleaned = ensure_bridge_copy_in(&app, Some(&res)).expect("清理那次也要成功");
+        assert_eq!(cleaned, copy, "清理不换路径");
+        assert!(
+            !user_dir.join("index.mjs").exists(),
+            "用户目录不该再留 Node 桥伴随文件（旧实现会复制它）"
+        );
+        assert!(!user_dir.join("2.0.9").exists(), "零字节版本标记该被清掉");
+        assert!(
+            !user_dir
+                .join(format!("{}.old-123", bridge_bin_name()))
+                .exists(),
+            "旧 exe 备份该被清掉"
+        );
+        assert!(
+            !ver_dir.exists(),
+            "旧方案的版本子目录（只含桥产物）该被整目录清掉"
+        );
+        assert!(
+            keep_dir.join("mine.txt").exists(),
+            "版本号目录里只要有用户文件就不许删"
+        );
+        assert!(
+            user_dir.join("keep-me.txt").exists(),
+            "⛔ 用户自己放的文件不许删（清理只认三类文件名）"
         );
 
         let _ = std::fs::remove_dir_all(&root);
