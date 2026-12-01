@@ -28,6 +28,13 @@ pub(crate) const BLOCKS_MAX: i64 = 500;
 /// 导出/下载句柄 TTL（秒）。mcp_blobs 用它换算毫秒。
 pub(crate) const HANDLE_TTL_SECS: i64 = 120;
 
+/// ⭐ **2026-12-01（MCP 规划：软限流）**：外部会话的**每 60 秒调用次数**提示阈值。
+///
+/// 口径：**只提示、不拒绝** —— 批处理类工具（整空间导出、遍历页面）天然高频，
+/// 硬拒绝会把合法用法打断；这里只在超阈值时给响应加 `rate_hint` 并留痕，用来回答
+/// "是不是某个客户端在死循环"。真出现滥用再加硬限（那时也有读数证明该限多少）。
+pub(crate) const MCP_CALLS_PER_MIN_SOFT: usize = 240;
+
 #[cfg(test)]
 mod tests {
     use super::*;

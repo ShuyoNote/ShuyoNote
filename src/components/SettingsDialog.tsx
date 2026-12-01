@@ -251,7 +251,7 @@ function SpacesPane() {
   const spaces = useSpaceStore((s) => s.spaces);
   const activeId = useSpaceStore((s) => s.activeId);
   const [colorFor, setColorFor] = useState<string | null>(null);
-  // A1 实验开关：按空间（localStorage 设备级；默认关）
+  // A1 实验开关：按空间（设备级是 kill switch：不设＝开；显式 0 才全关。新空间默认开、老空间默认关）
   const [a1State, setA1State] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   // ⭐ 2026-10-10：筛选词（owner：「20+ 个空间怎么办」✓）⇒ 只影响**列表显示**：

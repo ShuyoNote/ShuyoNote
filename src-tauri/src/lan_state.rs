@@ -440,6 +440,36 @@ pub(crate) fn lan_change_fingerprint(peers: &[Peer], bases: &[(String, String)])
 mod lan_change_fingerprint_tests {
     use super::*;
 
+    /// ⭐ **2026-11-25（真机 S2 复测抓到的真因）**：清冷却必须用**裸 meta** 的表名 `sync_state`。
+    ///
+    /// 旧写法用限定名 `meta.sync_state` ⇒ 在裸 meta 连接上必然 `no such table` ⇒
+    /// "收到公告就清冷却"**一次都没成功过** ⇒ 网络恢复后仍被 3 轮/180 秒冷却挡住（真机 186 秒）。
+    /// 变异：改回 `meta.sync_state` ⇒ 本判据红（下面最后一条断言就是那个变异）。
+    #[test]
+    fn clearing_cooldowns_uses_the_bare_meta_table_name() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO sync_state (key,value) VALUES
+               ('peer_cooldown:dev-a','3'), ('peer_misses:dev-a','2'), ('peer_cooldown:dev-b','5');",
+        )
+        .unwrap();
+        clear_cooldown_rows(&c, "peer_cooldown:dev-a", "peer_misses:dev-a").unwrap();
+        let get = |k: &str| -> String {
+            c.query_row("SELECT value FROM sync_state WHERE key = ?1", [k], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(get("peer_cooldown:dev-a"), "0");
+        assert_eq!(get("peer_misses:dev-a"), "0");
+        assert_eq!(get("peer_cooldown:dev-b"), "5", "⛔ 不许动别的设备");
+        // 旧写法（限定名）在裸 meta 上必然报错 —— 这就是真机日志里那条 `no such table`。
+        assert!(c
+            .execute("UPDATE meta.sync_state SET value='0'", [])
+            .is_err());
+    }
+
     fn peer(dev: &str, addr: &str, seen: i64) -> Peer {
         let mut a = crate::lan::announce_for_own_hub(
             dev,
@@ -704,6 +734,17 @@ fn fanout_throttle_enabled() -> bool {
     })
 }
 
+/// ⭐ F3-b（2026-11-25）：带宽自适应开关（默认关）。
+static BW_ADAPT_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn bw_adapt_enabled() -> bool {
+    *BW_ADAPT_ENABLED.get_or_init(|| {
+        crate::lan_bw::bw_adapt_enabled_from(
+            std::env::var("SHUYONOTE_LAN_BW_ADAPT").ok().as_deref(),
+        )
+    })
+}
+
 fn heartbeat_wake_enabled() -> bool {
     *HEARTBEAT_WAKE_ENABLED.get_or_init(|| {
         crate::lan_heartbeat::wake_resync_enabled_from(
@@ -822,13 +863,73 @@ pub fn background_round_due_with_retry(
     empty_streak: usize,
     next_at_ms: i64,
 ) -> bool {
+    // ⭐ 老签名不变：基础间隔仍按 task-12 的 empty_streak 规则算。
+    background_round_due_with_base(
+        last_ms,
+        now_ms,
+        meshed_n,
+        background_round_interval_ms(empty_streak),
+        next_at_ms,
+    )
+}
+
+/// ⭐ **S1 接线（2026-11-25）**：**基础间隔由调用方给**的"后台轮该不该跑"。
+///
+/// 用途：心跳打开时基础间隔来自 [`crate::lan_heartbeat::heartbeat_interval_ms`]（10s/60s），
+/// 其余判定（没配网格 ⇒ 不跑；加速重试截止优先）**与 [`background_round_due_with_retry`] 逐字相同**。
+pub fn background_round_due_with_base(
+    last_ms: i64,
+    now_ms: i64,
+    meshed_n: usize,
+    base_interval_ms: i64,
+    next_at_ms: i64,
+) -> bool {
     // ⭐ ① **一个网格空间都没有 ⇒ 不跑** ✓ —— "没配 ⇒ 一个字节都不动"一个字不变 ✓（判据钉着 ✓）。
     if meshed_n == 0 {
         return false;
     }
-    // ⭐ ② 常规节拍（task-12 的 empty_streak 规则，一个字不变）—— 但加速截止时间**优先**。
-    let base_due = announce_due(last_ms, now_ms, background_round_interval_ms(empty_streak));
+    // ⭐ ② 基础节拍（心跳开＝10s/60s；关＝task-12 的 120s/60s）—— 加速截止时间**优先**。
+    let base_due = announce_due(last_ms, now_ms, base_interval_ms);
     retry_due(base_due, next_at_ms, now_ms)
+}
+
+/// ⭐ **S1 接线（2026-11-25，默认关）**：心跳策略开关。
+static HEARTBEAT_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn heartbeat_enabled() -> bool {
+    *HEARTBEAT_ENABLED.get_or_init(|| {
+        let on = crate::lan_heartbeat::heartbeat_enabled_from(
+            std::env::var("SHUYONOTE_LAN_HEARTBEAT").ok().as_deref(),
+        );
+        // ⭐ **2026-11-26 真机复测**：这条只打一次（首次判定时）—— 没有它，
+        //   "到底有没有开"只能靠轮次间隔猜（第一版就这么猜错过一次）。
+        eprintln!(
+            "[{}] [heartbeat] 判定：{}（env=SHUYONOTE_LAN_HEARTBEAT）",
+            crate::lan::log_stamp(),
+            if on {
+                "**已开**（默认）：后台轮基础间隔按最近保存分 10s/60s"
+            } else {
+                "关（显式 0/false/off）：沿用 task-12 的 120s/60s"
+            }
+        );
+        on
+    })
+}
+
+/// ⭐ **S1 接线（2026-11-25，纯函数）**：这一轮该用的基础间隔。
+///
+/// 档位输入：**只认"最近本地保存"**（`last_save_ms`，来自 [`LAST_ACTIVITY_MS`]）。
+/// ⛔ 前台焦点与插电状态**还没接**（都要新平台接口）⇒ 这里如实按 `false, false` 传，
+/// 即：**只有"刚保存过"会把档位抬到 Active**，其余一律 Idle。
+pub fn heartbeat_base_interval_ms(last_save_ms: i64, now_ms: i64) -> i64 {
+    let recent = crate::lan_heartbeat::recent_activity(
+        last_save_ms,
+        now_ms,
+        crate::lan_heartbeat::ACTIVE_WINDOW_MS,
+    );
+    crate::lan_heartbeat::heartbeat_interval_ms(crate::lan_heartbeat::tier_for(
+        false, false, recent,
+    ))
 }
 
 /// ⭐ **task-12**：后台那一轮**是不是还在跑**（⛔ 不许两轮叠在一起 ✗）。
@@ -861,6 +962,14 @@ static LOCAL_SAVE_PENDING: AtomicBool = AtomicBool::new(false);
 /// ⚠️ 默认**一个字都不打**：只在 `SHUYONOTE_LAN_DEBUG_ANNOUNCE` 开着时输出
 /// （与 `lan::announce_recv_line` 同一个开关）⇒ ⛔ 不是用户可见行为。
 static LOCAL_SAVE_AT_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// ⭐ **S1（2026-11-26 真机复测抓到的）**：**不会被消费**的"最近本地活动"时钟。
+///
+/// 为什么不能用 [`LOCAL_SAVE_AT_MS`]：那一枚是「保存 → 公告」的延迟量，公告那一段
+/// 用 `swap(0)` **消费**它（量一次就够）⇒ 下一次公告之后它就变 0 ⇒ 心跳档位会读到
+/// "从没保存过" ⇒ 永远停在 60s 档（第一版真机就是这么错的：后台轮 08:58:22 → 09:00:03）。
+/// 这一枚只 `store`、⛔ 谁都不许清（清一次就等于"用户刚保存过"被抹掉）。
+static LAST_ACTIVITY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// 见上：收到**对端 dirty 公告**的本机时刻（0 ＝ 没有起点）。
 static PEER_DIRTY_SEEN_AT_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// ⭐ **2026-11-18（慢支取证）**：保存唤醒一共"武装"过几次（只用于日志配对，⛔ 不参与任何判断）。
@@ -1115,6 +1224,9 @@ pub fn request_round_now_from_source(source: &'static str) {
     ANNOUNCE_DIRTY_PENDING.store(true, Ordering::SeqCst);
     // ⭐ §13.12 Phase 0：记下**保存这一刻**（`save_to_announce` 那一段的起点）。
     LOCAL_SAVE_AT_MS.store(crate::db::now_ms(), Ordering::SeqCst);
+    // ⭐ S1（2026-11-26）：心跳档位的"最近活动"—— **只 store、谁都不许清**
+    //   （上面那一枚会被公告段 `swap(0)` 消费，不能拿来判档）。
+    LAST_ACTIVITY_MS.store(crate::db::now_ms(), Ordering::SeqCst);
     // ⭐ **2026-11-18（慢支取证）**：给每次"武装"编号，好在日志里与"循环有没有看到它"配对。
     //   ⛔ 只诊断：不改变任何 gate/时序。
     let n = WAKE_ARM_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1289,14 +1401,33 @@ pub fn clear_peer_cooldowns(peer_device: &str) {
     }
     let like_cd = format!("peer_cooldown:{peer_device}");
     let like_ms = format!("peer_misses:{peer_device}");
-    for like in [like_cd, like_ms] {
-        if let Err(e) = c.execute(
-            "UPDATE meta.sync_state SET value = '0' WHERE key LIKE ?1",
-            rusqlite::params![like],
-        ) {
-            eprintln!("[peer-cooldown] 清冷却失败（不影响收公告）：{e}");
-        }
+    // ⭐ **2026-11-25（真机 S2 复测抓到的真因）**：这里给的是**裸 meta 连接**，
+    //   表名必须是 `sync_state`（⛔ 不是 `meta.sync_state` ✗ —— 那个限定名只在"空间库＋ATTACH meta"
+    //   的连接上解析得动；在裸 meta 上必然 `no such table: meta.sync_state`）。
+    //   旧写法导致"收到公告就清冷却"**一次都没成功过**：网络恢复后对端仍被冷却按 3 轮/180 秒挡住，
+    //   真机实测恢复 **186 秒**（S2 判据是 ≤30s）。
+    if let Err(e) = clear_cooldown_rows(&c, &like_cd, &like_ms) {
+        eprintln!("[peer-cooldown] 清冷却失败（不影响收公告）：{e}");
     }
+}
+
+/// 把某台设备的冷却/连败计数清零（**纯 SQL 层，连接可注入 ⇒ 有判据**）。
+///
+/// ⚠️ `c` **必须是裸 meta 连接**（`open_meta_conn_at`）：表名就是 `sync_state`。
+/// 传给"空间库＋ATTACH meta"的连接也能跑（那里 `sync_state` 解析到空间自己那份 ✗）——
+/// 所以调用点只在 `clear_peer_cooldowns` 里。
+pub(crate) fn clear_cooldown_rows(
+    c: &rusqlite::Connection,
+    like_cd: &str,
+    like_ms: &str,
+) -> rusqlite::Result<()> {
+    for like in [like_cd, like_ms] {
+        c.execute(
+            "UPDATE sync_state SET value = '0' WHERE key LIKE ?1",
+            rusqlite::params![like],
+        )?;
+    }
+    Ok(())
 }
 
 /// ⭐ **F3-2**：连续失败计数与冷却窗的**键名**（都在 `meta.sync_state`；⛔ 不新开表）。
@@ -2262,23 +2393,24 @@ pub fn start(app: tauri::AppHandle) -> Result<(), String> {
             if netwatch_enabled() {
                 netwatch_tick += 1;
                 if netwatch_tick % 2 == 0 {
-                    let fp = crate::lan_netwatch::fingerprint(&crate::mesh::local_addrs_named());
-                    if netwatch_prev.as_deref() != Some(fp.as_str()) {
-                        if netwatch_pending.as_deref() == Some(fp.as_str()) {
-                            if crate::lan_netwatch::is_change(netwatch_prev.as_deref(), &fp) {
-                                FORCE_ANNOUNCE_AT_MS.store(now, Ordering::SeqCst);
-                                eprintln!(
-                                    "[{}] [net-watch] 地址变化 ⇒ 强制重播（env=SHUYONOTE_LAN_NETWATCH）",
-                                    lan::log_stamp()
-                                );
-                            }
-                            netwatch_prev = Some(fp);
-                            netwatch_pending = None;
-                        } else {
-                            netwatch_pending = Some(fp);
-                        }
-                    } else {
-                        netwatch_pending = None;
+                    // ⭐ 2026-11-25：采样带**链路状态** —— 拔网线时 IP 不释放，只看地址会瞎。
+                    let fp = crate::lan_netwatch::fingerprint_with_link(
+                        &crate::mesh::local_addrs_named_with_link(),
+                    );
+                    // ⭐ 2026-11-25：去抖那三支从内联代码收进纯函数（`debounce_step`）⇒ 有判据了。
+                    let (next_prev, next_pending, changed) = crate::lan_netwatch::debounce_step(
+                        netwatch_prev.as_deref(),
+                        netwatch_pending.as_deref(),
+                        &fp,
+                    );
+                    netwatch_prev = next_prev;
+                    netwatch_pending = next_pending;
+                    if changed {
+                        FORCE_ANNOUNCE_AT_MS.store(now, Ordering::SeqCst);
+                        eprintln!(
+                            "[{}] [net-watch] 地址变化 ⇒ 强制重播（env=SHUYONOTE_LAN_NETWATCH）",
+                            lan::log_stamp()
+                        );
                     }
                 }
             }
@@ -2541,8 +2673,30 @@ pub fn start(app: tauri::AppHandle) -> Result<(), String> {
                 // ⭐ F3 P0：空闲轮次对端单播每 2 轮发一次；dirty/关闭时照旧。
                 announce_cycle = announce_cycle.wrapping_add(1);
                 let dirty_pending = ANNOUNCE_DIRTY_PENDING.load(Ordering::SeqCst);
-                let throttle_peers = fanout_throttle_enabled()
-                    && !crate::lan_fanout::peer_unicast_due(announce_cycle, dirty_pending, 2);
+                // ⭐ F3-b（2026-11-25，默认关）：上一轮传输量大 ⇒ 公告单播放得更稀（2→4→8）；
+                //    每取一次档位就衰减一半 ⇒ 传输量降下来自己回到 2。⛔ dirty 轮永远发。
+                let bw_adapt = bw_adapt_enabled();
+                let fanout_every = if bw_adapt {
+                    crate::lan_bw::take_round_fanout_every()
+                } else {
+                    2
+                };
+                let throttle_peers = (fanout_throttle_enabled() || bw_adapt)
+                    && !crate::lan_fanout::peer_unicast_due(
+                        announce_cycle,
+                        dirty_pending,
+                        fanout_every,
+                    );
+                // ⭐ F3-b 复测（2026-11-25）：这一轮**实际生效**的档位 —— 只进日志读数。
+                //   1 = 不节流（每轮都发）；2 = F3-a / 自适应最低档；4/8 = 自适应抬档。
+                //   没有这一格，8 档与 4 档在 cycle 相位上不可区分（真机实测踩过）。
+                let effective_every = if bw_adapt {
+                    fanout_every
+                } else if fanout_throttle_enabled() {
+                    2
+                } else {
+                    1
+                };
                 let peers_now = state.peers(now);
                 let empty_peers = Vec::new();
                 let announce_peers = if throttle_peers {
@@ -2597,7 +2751,8 @@ pub fn start(app: tauri::AppHandle) -> Result<(), String> {
                                 "{}",
                                 lan::announce_send_line(
                                     &o,
-                                    a.hub_spaces.first().map(String::as_str).unwrap_or("")
+                                    a.hub_spaces.first().map(String::as_str).unwrap_or(""),
+                                    effective_every
                                 )
                             );
                         }
@@ -2715,13 +2870,27 @@ pub fn start(app: tauri::AppHandle) -> Result<(), String> {
                         lan::log_stamp()
                     );
                 }
-            } else if background_round_due_with_retry(
-                last_bg_round_ms,
-                now,
-                meshed.len(),
-                BACKGROUND_EMPTY_STREAK.load(Ordering::SeqCst),
-                auto_retry_next_at(),
-            ) {
+            } else if {
+                // ⭐ S1 接线（2026-11-25，默认关）：心跳开 ⇒ 基础间隔按"最近保存"分档（10s/60s）；
+                //   关 ⇒ 逐字回到 task-12 的 120s/60s（⛔ 一个字不改）。
+                if heartbeat_enabled() {
+                    background_round_due_with_base(
+                        last_bg_round_ms,
+                        now,
+                        meshed.len(),
+                        heartbeat_base_interval_ms(LAST_ACTIVITY_MS.load(Ordering::SeqCst), now),
+                        auto_retry_next_at(),
+                    )
+                } else {
+                    background_round_due_with_retry(
+                        last_bg_round_ms,
+                        now,
+                        meshed.len(),
+                        BACKGROUND_EMPTY_STREAK.load(Ordering::SeqCst),
+                        auto_retry_next_at(),
+                    )
+                }
+            } {
                 last_bg_round_ms = now;
                 // ⭐ §13.12 Phase 0：常态节拍那一路**不是**对端 dirty 唤醒的 ⇒ 第四格 `false`。
                 match spawn_background_round(
@@ -5102,6 +5271,44 @@ mod p31_event_round_tests {
         // 不认识 / 空 ⇒ 不试（拿不准就不试）
         assert!(!auto_retryable(""));
         assert!(!auto_retryable("某个没见过的错误"));
+    }
+
+    /// ⭐ **S1 接线（2026-11-25，纯函数）**：心跳档位只看「最近本地保存」。
+    ///
+    /// 最近保存 ⇒ Active(10s)；保存过但已超窗 ⇒ Idle(60s)；从没保存过 ⇒ Idle。
+    /// ⚠️ 前台焦点/插电**还没接**（如实按 false 传）—— 这条注释是判据的一部分，别偷偷改成 true。
+    #[test]
+    fn heartbeat_interval_follows_recent_local_saves_only() {
+        let base = 1_000_000i64;
+        assert_eq!(
+            heartbeat_base_interval_ms(base, base + 1_000),
+            crate::lan_heartbeat::heartbeat_interval_ms(crate::lan_heartbeat::Tier::Active),
+            "刚保存过 ⇒ 10s 档"
+        );
+        assert_eq!(
+            heartbeat_base_interval_ms(base, base + crate::lan_heartbeat::ACTIVE_WINDOW_MS + 1),
+            crate::lan_heartbeat::heartbeat_interval_ms(crate::lan_heartbeat::Tier::Idle),
+            "超出活动窗口 ⇒ 60s 档"
+        );
+        assert_eq!(
+            heartbeat_base_interval_ms(0, base),
+            crate::lan_heartbeat::heartbeat_interval_ms(crate::lan_heartbeat::Tier::Idle),
+            "从没保存过 ⇒ 60s 档（⛔ 不许当成刚活动）"
+        );
+    }
+
+    /// ⭐ **S1 接线**：基础间隔由调用方给时，"没配网格 ⇒ 不跑"与"加速截止优先"两条都不变。
+    #[test]
+    fn background_round_due_with_base_keeps_the_two_guards() {
+        // 没配网格 ⇒ 一律不跑（心跳开也一样）
+        assert!(!background_round_due_with_base(0, 999_999, 0, 10_000, 0));
+        // 基础间隔 10s：到点就跑
+        assert!(background_round_due_with_base(1_000, 11_000, 1, 10_000, 0));
+        assert!(!background_round_due_with_base(1_000, 10_999, 1, 10_000, 0));
+        // 加速截止优先：基础没到点，但截止到了 ⇒ 跑
+        assert!(background_round_due_with_base(
+            1_000, 2_000, 1, 600_000, 1_500
+        ));
     }
 
     /// ⭐ **U3 片 2（2026-11-12）**：失败推进状态机 —— 网络类 4 次后停止加速；身份类不加速；成功清零。

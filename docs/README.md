@@ -7,7 +7,7 @@
 
 | 我想了解… | 从这里开始 |
 |---|---|
-| **当前做到哪一步了、新会话从这里续** | [项目现状·SHUYONOTE_STATE](SHUYONOTE_STATE.md) |
+| **当前做到哪一步了、新会话从这里续** | [个人版规划与进展复核](plans/2026-12-01-personal-edition-status-review.md)（现状与卡点）→ 再看 [项目现状·SHUYONOTE_STATE](SHUYONOTE_STATE.md)（**架构与取舍的长期种子**；其"进度"部分对齐 2026-09-23，已过期） |
 | 产品是什么、定位与目标用户 | [产品定位](positioning.md) |
 | 功能怎么用、有哪些能力 | [README](../README.md) 功能清单 |
 | **系统怎么搭起来的、分层与存储模型** | [系统架构](architecture.md) |
@@ -364,13 +364,19 @@ node scripts/test-report.mjs --list                                             
 | [plans/2026-11-22-a1-grayscale-recommendation.md](plans/2026-11-22-a1-grayscale-recommendation.md) | ⭐ **A1 块级合并灰度 —— 建议（草案，待 2026-11-25 拍）**：先纠正「没有合并开关」；G0 实现→G1 自用（3 天）→G2 单空间→G3 默认；回滚不迁数据；明确停止条件与观测指标；11-25 只拍「是否开工/批次」 |
 | [plans/2026-11-22-s2-s1-recovery-acceptance.md](plans/2026-11-22-s2-s1-recovery-acceptance.md) | ⭐ **S2 换网 / S1 唤醒恢复 —— 真机验收操作单（待执行）**：前置（两台设 env 重启）、换网/唤醒步骤、记录格式、停止条件、回滚；目标换网 ≤30s、唤醒 ≤15s；需 owner 双手 |
 | [plans/2026-11-22-sync2-closeout-plan.md](plans/2026-11-22-sync2-closeout-plan.md) | ⭐ **同步 2.0 收口计划（A1 移 2.x，11-26 发 2.0）**：范围（G1–G5 + U3/U4 片4 + 发版/通道）、移出项（A1/S1 心跳/F3 扇出/ACME）、11-22→11-26 排期、发版前检查、风险与回滚 |
-| [plans/2026-11-22-2.1.16-ops-publish.md](plans/2026-11-22-2.1.16-ops-publish.md) | ⭐ **2.1.16 运营发布清单（待执行）**：GitCode Release（5 资产）＋ `/app/latest.json` 推到 2.1.16；发版脚本命令、`check-release-state` 判据、回滚与令牌纪律 |
+| [plans/2026-11-22-2.1.16-ops-publish.md](plans/2026-11-22-2.1.16-ops-publish.md) | ⭐ **2.1.16 运营发布清单（待执行）**：GitCode Release（5 资产）＋ `/app/latest.json` 推到 2.1.17；发版脚本命令、`check-release-state` 判据、回滚与令牌纪律 |
+| [plans/2026-11-28-u4-crdt-path-conflict-gap.md](plans/2026-11-28-u4-crdt-path-conflict-gap.md) | ⭐ **U4 缺口：CRDT 快捷路径上"同块双改"是静默 LWW**（内容级路径才可见/可裁决；含落地四步与四条判据） |
+| [plans/2026-11-30-a1-window-readings.md](plans/2026-11-30-a1-window-readings.md) | ⭐ **A1 影子窗口逐日读数（11-23…11-29，危险计数全 0）**：收口证据副本 |
 | [plans/2026-11-22-2.1.16-release-material.md](plans/2026-11-22-2.1.16-release-material.md) | ⭐ **2.1.16 发版素材（交运营）**：版本/日期/类型/主题、用户可感知改动、老用户提醒、产物清单（含补产 Web zip 与 sha256、macOS 缺件原因）；角色边界与后续分工 |
 | [plans/2026-11-22-sync2x-fast-roadmap.md](plans/2026-11-22-sync2x-fast-roadmap.md) | ⭐ **个人版同步 2.x 快速路线（尽快接近全部）**：S1 心跳/F3 扇出与带宽/A1 CRDT/relay ACME/U3-U4；四周可滚动排期、默认关+回滚+判据、三条线并行、需 owner 的窗口 |
-| [plans/2026-11-22-a1-g0-design.md](plans/2026-11-22-a1-g0-design.md) | ⭐ **A1 G0 设计稿**：同血统块级自动合并（默认关）、失败保本地、血统不相容仍拒绝；开关/回滚/判据/影子窗口重启/风险止损 |
-| [plans/2026-11-24-a1-g1-grayscale-plan.md](plans/2026-11-24-a1-g1-grayscale-plan.md) | ⭐ **A1 G1 灰度预案（待拍板）**：仅明文空间＋空间级开关默认关；7 天窗口前置、分批、每日判据、回滚边界 |
+| [plans/2026-11-22-a1-g0-design.md](plans/2026-11-22-a1-g0-design.md) | ⭐ **A1 G0 设计稿（已实现，保留为设计依据）**：同血统块级自动合并、失败保本地、血统不相容仍拒绝；现行默认值见「12-01 进展复核」关/回滚/判据/影子窗口重启/风险止损 |
+| [plans/2026-11-24-a1-g1-grayscale-plan.md](plans/2026-11-24-a1-g1-grayscale-plan.md) | ⭐ **A1 G1 灰度预案（已拍板：新空间开 / 老空间关 / 先两台一周）**：仅明文空间＋空间级开关；7 天窗口前置已完成、分批、每日判据、回滚边界 |
+| [plans/2026-12-01-personal-edition-status-review.md](plans/2026-12-01-personal-edition-status-review.md) | ⭐ **个人版规划与进展（12-01 复核）**：2.0 主链已发 2.1.17；2.x 四刀状态表（A1/U4 已成，S1/S2/F3 默认关待拍）；**dev 领先 main 67 笔未发**；卡点与陈旧文档清单 |
+| [plans/2026-12-01-mcp-deep-check.md](plans/2026-12-01-mcp-deep-check.md) | ⭐ **MCP 深度检查**：真机实测链路/61 工具（34 读+27 写）/六关授权/档位联动/写路径（dryRun+草稿+审计）；发现 4 条（2 已修：外部拒绝话、token 不降权） |
+| [plans/2026-12-01-2.1.17-release-material-draft.md](plans/2026-12-01-2.1.17-release-material-draft.md) | ⭐ **2.1.17 发版素材草稿**：用户能感知改动（同块并发不再静默/裁决按钮可点/裁决即时生效/新空间默认开）、老用户提醒与 CHANGELOG 草稿；**待 owner 拍版本号与日期** |
 | [plans/2026-11-24-2.1.17-release-checklist.md](plans/2026-11-24-2.1.17-release-checklist.md) | ⭐ **2.1.17 发版检查单（候选）**：A1 默认关/空间开关、F3/S1 默认关能力；前置、版本、Web zip、macOS、通道与回滚 |
 | [plans/2026-11-22-u3-u4-real-machine-sheets.md](plans/2026-11-22-u3-u4-real-machine-sheets.md) | ⭐ **U3/U4 片4 真机操作单（待执行）**：U4 块级同块冲突造法/读数/判据/留证；U3 60s 重试与 401 两条路径；止损与回滚 |
+| [plans/2026-11-25-f3-bandwidth-adaptive.md](plans/2026-11-25-f3-bandwidth-adaptive.md) | ⭐ **F3-b 带宽自适应第一刀（默认关，不启用）**：用「变更行 + 附件」字节决定公告扇出档位（2/4/8，每轮减半回落）；口径五条、档位表、**真机读数（接线过；附件不进 bytes ⇒ 已补独立读数 `[sync-metrics-attach]` 并计入输入；4/8 档待补测）**、回滚 |
 | [plans/2026-11-08-personal-sync-2.0-p3-adr.md](plans/2026-11-08-personal-sync-2.0-p3-adr.md) | ⭐ **个人版同步 2.0 P3 落地 ADR（草案；DEC-A..E 已按推荐拍板 A）**：daemon 两段式/DB 单写者/回环 IPC/托盘/升级；lan-quic feature 拆分、单 iroh 端点、UDP 公告带 quic_addrs、HTTP 退出 C1–C4；CRDT 影子闸/space_uid/不首刀清单；MCP 无 UI 危险写三档；阶段判据、R1–R8 与不建议清单 |
 
 > ⚠️ **2026-09-29 追改**：上表里 [`keyring-step0-workorder`](plans/2026-09-23-keyring-step0-workorder.md) 那行末的
@@ -424,7 +430,7 @@ node scripts/test-report.mjs --list                                             
 
 ## 变更记录（changelog）
 
-- [CHANGELOG.md](../CHANGELOG.md) —— **版本变更日志**（Keep a Changelog 格式，`v1.6.0` 起，当前 `v2.1.16`）。
+- [CHANGELOG.md](../CHANGELOG.md) —— **版本变更日志**（Keep a Changelog 格式，`v1.6.0` 起，当前 `v2.1.17`）。
 
 ## 约定
 

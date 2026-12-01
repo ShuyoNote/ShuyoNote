@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { emitHostEvent } from "../lib/pluginEvents";
 import { api } from "../lib/api";
+import { adoptAutoMergeForNewSpace } from "../lib/crdt/a1Gate";
 import { refreshVault } from "../lib/vault";
 import { useNotes } from "./notes";
 import { toast } from "./toast";
@@ -57,6 +58,9 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   create: async (name, kind) => {
     try {
       const ws = await api.createWorkspace(name, kind);
+      // ⭐ 2026-11-30（owner 拍板）：**新空间默认加入 A1 自动合并**（老空间没有这个键 ⇒ 保持关）。
+      //    失败不影响建空间；退出/关闭仍可在设置里按空间关。
+      adoptAutoMergeForNewSpace(ws.id);
       const spaces = await api.listWorkspaces();
       set({ spaces, activeId: ws.id });
       return true;

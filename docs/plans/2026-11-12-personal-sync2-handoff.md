@@ -1,6 +1,7 @@
 # 个人版同步 2.0 —— 交接单（2026-11-12）
 
 状态：交接单（进行中；各刀状态与证据见 §2）
+> 📍 **当前状态以此为准**：[个人版进展复核（2026-12-01）](2026-12-01-personal-edition-status-review.md) —— 本页保留当时的决定/计划/读数，其中的版本号与读数会随时间过期。
 证据：`src-tauri/src/mesh_panel.rs`（只读水位命令 `mesh_watermarks`）｜`src-tauri/src/lan.rs`（公告 `dirty` 字段）｜`src-tauri/src/lan_state.rs`（改动即公告 ＋ 收到即唤醒）｜`docs/plans/2026-11-08-personal-sync-2.0-requirements.md`（§12/§13 清单与状态）
 
 > 换会话/换机器时先读这一页；细节都在 git 与日志里，这里只写「现在在哪、下一步、什么不能碰」。
@@ -48,9 +49,11 @@ relay：7ab13cbc（TLS 热重载实际 24 小时 / days_left 启动时算一次 
 ## 1. 当前版本
 
 ```text
-ShuyoNote  dev = **c29c2a63**（2026-11-22；两远端已同步）
-           main = **c29c2a63**（2026-11-22；两远端已同步）
-           tag  = **v2.1.16**（annotated 1a62a75e → c109299a；c109299a 是 main 的祖先）
+ShuyoNote  dev / main / tag：**不要在这里手抄 SHA**（会立刻过期）—— 现场用这三条命令读：
+             `git rev-parse --short dev main` ／ `git tag --sort=-creatordate | head -1`
+             ／ `git rev-list --count main..dev`（dev 领先 main 多少笔）
+             2026-12-01 读数：tag=v2.1.16 ｜ main=98a5f157 ｜ dev 领先 main 67 笔
+             口径与逐项状态见 [个人版进展复核（2026-12-01）](2026-12-01-personal-edition-status-review.md) §1
            ⚠️ 这三行是**读数不是承诺**：判据 = `git rev-parse --short=8 HEAD main` ＋
               `git ls-remote origin|github refs/heads/dev|main`（⛔ 别照抄；读完再写）
 relay      main = 7ab13cbc（2026-11-22 文档纠真；两远端已推）

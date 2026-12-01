@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { readPageCrdtState, type ContentSql } from "../docContent";
 import * as Y from "yjs";
 import { mergeRemotePageState, a1AutoMergeEnabledFrom } from "./pageBinding";
-import { spaceAutoMergeEnabledFor, spaceAutoMergeKey } from "./a1Gate";
+import { spaceAutoMergeEnabledFor, spaceAutoMergeKey, a1AutoMergeEnabled, adoptAutoMergeForNewSpace } from "./a1Gate";
 
 function fakeDb() {
   const rows = new Map<string, Uint8Array>();
@@ -108,5 +108,42 @@ describe("A1 空间级开关", () => {
     expect(spaceAutoMergeEnabledFor("ws2")).toBe(false);
     map.set(spaceAutoMergeKey("ws2"), "true");
     expect(spaceAutoMergeEnabledFor("ws2")).toBe(false);
+  });
+});
+
+// ⭐ 2026-11-30（owner 拍板：新空间默认开、老空间默认关）：
+//   设备级 = kill switch（未设置 ⇒ 开；显式 0/false/off ⇒ 关）；
+//   空间级 = 真闸门（没键 ⇒ 关；新空间创建时写 1）。
+describe("A1 默认值（2026-11-30 owner 拍板）", () => {
+  it("设备级：未设置 ⇒ **默认开**（kill switch 只在显式关时生效）", () => {
+    const map = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => map.set(k, v),
+      removeItem: (k: string) => map.delete(k),
+    });
+    expect(a1AutoMergeEnabled()).toBe(true);
+    map.set("shuyonote:crdt.autoMerge", "0");
+    expect(a1AutoMergeEnabled()).toBe(false);
+    map.set("shuyonote:crdt.autoMerge", "off");
+    expect(a1AutoMergeEnabled()).toBe(false);
+    map.set("shuyonote:crdt.autoMerge", "1");
+    expect(a1AutoMergeEnabled()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("新空间：创建时写 1 ⇒ 开；老空间（没键）⇒ 关", () => {
+    const map = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => map.set(k, v),
+      removeItem: (k: string) => map.delete(k),
+    });
+    expect(spaceAutoMergeEnabledFor("old-space")).toBe(false);
+    adoptAutoMergeForNewSpace("new-space");
+    expect(map.get(spaceAutoMergeKey("new-space"))).toBe("1");
+    expect(spaceAutoMergeEnabledFor("new-space")).toBe(true);
+    expect(spaceAutoMergeEnabledFor("old-space")).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

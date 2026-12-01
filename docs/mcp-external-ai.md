@@ -58,7 +58,11 @@ ShuyoNote 内置一个**本机 MCP 通道**：外部 AI 客户端（支持 MCP �
 
 要点：
 
+- **`mcp-bin/` 里只留 `shuyonote-mcp.exe`**（2026-12-01 起）：旧的 Node 桥伴随文件（`index.mjs` / `paths.mjs`）、
+  旧方案的版本子目录（`mcp-bin/<版本>/`）与 `.old-*` 备份会在启动时被清理（只清这三类，用户自己放的东西不碰）。
 - **`token` / `port` 两个文件由应用自己写**，**不进配置片段**：面板里令牌默认打码；不要手改、不要复制给别人；
+  ⚠️ **手改 `token` 第二行（权限清单）不会降权** —— 授权以面板状态为准（`mcp/config.json` 的 `granted`）；
+  要降权/关写，请在**面板里切档位**（切档会换新令牌）。
 - **桥的路径（2026-11-07 起）**：安装版启动时会把随包的桥**复制到用户目录** `<app data>/mcp-bin/`（**稳定路径、不带版本号**），面板「自动填」给的就是这一份 ⇒ **安装器更新时不会碰到运行中的桥**（安装目录那份 `mcp\shuyonote-mcp.exe` 可能正被客户端占用，Windows 不允许覆盖运行中的 exe；安装器侧另有「杀掉→改名腾位」兜底）。⚠️ 老配置里写的是**安装目录路径**的，建议在面板里重新复制一次片段（新片段指向用户目录那份，从此更新不再被占用卡住）。
 - **端口随会话会变** ⇒ 配置里**别把端口写死**（桥每次调用都重读 `port` 文件）；
 - **应用必须开着**（通道只在应用监听时可用；关掉「外部 AI 接入」或退出应用 ⇒ 桥报「通道未开：读不到端口文件」，⛔ 不猜不假装连上）；
@@ -115,6 +119,22 @@ ShuyoNote 内置一个**本机 MCP 通道**：外部 AI 客户端（支持 MCP �
 |---|---|
 | `pages_get` 的页不存在（或目标页不在**当前空间/给定 `spaceId`** 的空间里） | 回**结构化 `not_found`**（点名页 id 与空间），**不再返回 `null`** —— 所以"页不存在"和"页是空的"从此可分辨 |
 | `pages_search` 的命中数超过 `limit` | 信封里带 **`truncated: true`**（与 `changes_since` 同一口径）⇒ `matched` 是**本次返回条数**，不是命中总数；`truncated` 为 true 时请放宽 `limit` 或换更短的词 |
+
+### 5.2 两层命名对照（**排障/自建桥时最容易踩**）
+
+```text
+本仓有"两层"：agent 看**工具面**（MCP），桥用**能力面**（App 的 POST /call）。
+两层的名字与参数形状**都不同** —— 直接照工具名拼 /call 请求一定 404/403。
+
+| 层 | 谁用 | 名字形态 | 请求体形状 | 例子 |
+|---|---|---|---|---|
+| 工具面（MCP） | 外部 AI/客户端 | `<域>_<动作>`（snake_case） | `{"name": "...", "arguments": {...}}`（MCP `tools/call`） | `pages_list` |
+| 能力面（App） | 桥（`shuyonote-mcp.exe` / `index.mjs`）与排障 | `<域>.<动作>`（点号） | `POST /call`，`{"method": "...", "args": {...}}` | `pages.list` |
+
+⇒ 排障时：**工具名换成能力 id** 才能直调 `/call`（`pages_list` → `pages.list`；`pages_import_markdown` → `pages.import_markdown`）。
+⇒ 旧名兼容：`pages_importMarkdown`（1.0.0 的驼峰名）**仍列在工具面**但描述已标 `deprecated`，
+   `tools/call` 仍接受它；新代码请用 `pages_import_markdown`（能力面 `pages.import_markdown`）。
+```
 
 ## 6. 常见问题
 
@@ -222,3 +242,18 @@ ShuyoNote 内置一个**本机 MCP 通道**：外部 AI 客户端（支持 MCP �
 - 2026-10-29：只读扩容（B1b）—— MCP 工具 **18 → 20**（读面 16 / 写面 4）：新增 `db_schema`（数据库的列/视图/关系列；公式列 `isFormula:true`、汇总列 `isRollup:true`，**只标类型不计算**）与 `db_rows`（行数据，**只给原始值**，⛔ 不重算公式/汇总；简单 `where` 白名单 ＋ `limit`/`offset` 分页在宿主侧执行，响应体超 200 KB 如实标 `truncated`）。`apiVersion` 1.3.0 → **1.4.0**。
 - 2026-10-29：只读扩容（B1a）—— MCP 工具 **13 → 18**（读面 14 / 写面 4）：新增 `page_current`、`pages_count`、`tags_list`、`properties_list`、`pages_tree`（一次给出整棵空间树，超限如实标 `truncated`）。`coverage_report` **仍不在** MCP 面上（它是应用内 AI 宿主能力，接 MCP 需要前端桥，留待后续）。`apiVersion` 1.2.0 → **1.3.0**。
 - 2026-10-29：首版（配合 `pages_get` 的 `rev`＋块锚点、`.shuyodoc` 导出导入落地后的对外说明）。
+
+## 11. 调用频率（软限流，2026-12-01）
+
+```text
+· 每个会话最近 60 秒的调用次数会被计数；超过阈值（**240 次/分钟**）时：
+    - 响应里多一个 `rate_hint` 字段（说明"第 N 次调用，只是提示"）；
+    - 应用 stderr 记一行 `[mcp] rate_hint：…`；
+  ⛔ **不会拒绝**：批处理（整空间导出、遍历页面）天然高频，硬限会打断合法用法。
+· 数组类结果（如 `pages_list` 的裸数组）**不会**被塞字段 —— 那会破坏客户端解析；
+  提示只加在对象结果上。
+· 真出现滥用（某客户端死循环）再谈硬限；届时用审计与 `rate_hint` 的读数决定阈值。
+```
+
+证据/判据：`src-tauri/src/mcp_host.rs` 的 `rate_hint_is_advisory_and_never_breaks_array_results`
+（对象加字段／数组原样／错误体原样／计数递增）；阈值常量在 `src-tauri/src/cap_limits.rs`。

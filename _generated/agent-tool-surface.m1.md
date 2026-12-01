@@ -5,7 +5,7 @@
 
 | 源 | 值 |
 |---|---|
-| 注册表 sha256 | `176b8aa09e0ec17e35124a5cf0fc16f5ab0e04e1f30705d26685dcb4cae7ffeb` |
+| 注册表 sha256 | `de14a2e92c917a3cd57edf1ae048871bde25305a6044bd0bf37747561a08084d` |
 | `apiVersion` | 1.27.0 |
 | 取用条件 | `ai === true` **且** `kind === "read"` |
 | 条数 | **34** |

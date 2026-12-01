@@ -6,7 +6,7 @@
 | 源 | 值 |
 |---|---|
 | 注册表文件 | `capabilities/capabilities.json` |
-| 注册表 sha256 | `176b8aa09e0ec17e35124a5cf0fc16f5ab0e04e1f30705d26685dcb4cae7ffeb` |
+| 注册表 sha256 | `de14a2e92c917a3cd57edf1ae048871bde25305a6044bd0bf37747561a08084d` |
 | `registryVersion` | 1 |
 | `apiVersion` | 1.27.0 |
 | 能力条数 | **70**（按 `kind`：host 2 / read 36 / write 32） |

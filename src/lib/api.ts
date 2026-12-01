@@ -3,6 +3,7 @@ import { emitImportFinished, emitSyncCompleted } from "./pluginEvents";
 import type { WikiPageInput } from "./wikiExport";
 import { readEmbedConfig } from "./semanticEmbed";
 import { blobStore } from "./platform/blobStore";
+import { crdtLog } from "./crdt/mergeLog";
 import type { CommandMap, LanStatus, MeshConfigState, MeshPanelScope, MeshPanelSpaces, MeshUidConflict, MeshWatermarks, MeshRoundReport, MeshSyncAllReport, RelayStatus, SyncBudget, SyncCoreRoundReport, SyncCoreStatus, SyncCoreIpcStatus, SyncStreamStatus } from "./platform/commands";
 // Route every backend command through the platform executor so a future non-Tauri
 // shell can swap the bridge without touching the ~60 call sites below.
@@ -905,8 +906,35 @@ export const api = {
   setDeviceName: (name: string) => invoke("set_device_name", { name }),
   // ---- 阶段 1 · 冲突留痕与裁决（提示 UI 用这两个入口）----
   listPageConflicts: (pageId: string) => invoke("list_page_conflicts", { pageId }),
-  resolvePageConflict: (conflictId: string, choice: "local" | "remote") =>
-    invoke("resolve_page_conflict", { conflictId, choice }),
+  resolvePageConflict: async (conflictId: string, choice: "local" | "remote") => {
+    // ⭐ 2026-11-30：这条链一旦失败，界面只会说"冲突不存在或已裁决"（看不出传的是哪个 id）。
+    //   落一行到 apply.log：界面传的 id / 结果 / 错误，配合库里那一行就能一眼对上。
+    crdtLog(`[resolve] try id=${conflictId} choice=${choice}`);
+    try {
+      const r = await invoke("resolve_page_conflict", { conflictId, choice });
+      crdtLog(`[resolve] ok id=${conflictId}`);
+      return r;
+    } catch (e) {
+      crdtLog(`[resolve] FAIL id=${conflictId} err=${String(e)}`);
+      throw e;
+    }
+  },
+  /**
+   * ★ 2026-11-29（U4 缺口）：**界面侧判出的块级冲突落表**。
+   *
+   * 块级冲突原先只有内容级应用路径会记；CRDT 会话合并（Yjs）是"后写胜" ⇒ 两台同时改同一段
+   * 会被**静默覆盖**（真机 U4-FINAL 实测）。这条命令让唯一有 Yjs 的那一侧把冲突交给同一张表，
+   * 于是现有裁决 UI（`listPageConflicts` / `resolvePageConflict`）原样可用。
+   */
+  recordPageConflicts: (
+    pageId: string,
+    conflicts: Array<{
+      block_id: string;
+      reason: string;
+      local_json?: string | null;
+      remote_json?: string | null;
+    }>,
+  ) => invoke("record_page_conflicts", { pageId, conflicts }),
   /**
    * ★ 冲刺 §13.3 第 2 条（2026-09-23 第 49 轮）：**页级血统冲突**（记 / 读 / 裁）。
    *

@@ -195,12 +195,19 @@ mod smtp;
 mod lan;
 // 发现层的**归属**：对端表 = 应用级单例 ＋ 按需启用（owner 2026-09-25 拍板，见 workorder §8 ②）。
 mod lan_state;
-// ⭐ §13.2 S2 P0（2026-11-22）：网络变化检测的纯函数层（⛔ 未接线，默认零行为变化）。
+// ⭐ §13.2 S2 P0（2026-11-22，**2026-11-25 核实已接线**）：网络变化检测 —— 采样＋去抖在 lan_state 的 1s 循环，
+//    公告条件走 `force_due`，发出去才清零；⛔ 只有 `SHUYONOTE_LAN_NETWATCH=1/true/on` 才生效，默认零行为变化。
 mod lan_netwatch;
-// ⭐ §13.2 S1 P0（2026-11-22）：心跳策略纯函数层（⛔ 未接线，默认零行为变化）。
+// ⭐ §13.2 S1 P0（2026-11-22，**2026-11-25 核实：部分已接线**）：心跳策略纯函数 —— `loop_gap_ms`/`is_wake_gap`
+//    已用于 `[loop-gap]` 诊断、`wake_resync_enabled_from` 用于 `SHUYONOTE_LAN_WAKE_RESYNC`；
+//    ⛔ `tier_for`/`heartbeat_interval_ms`/`probe_due`/`backoff_after_fail` **零生产调用点**（策略层待 owner 拍）。
 mod lan_heartbeat;
 // ⭐ §13.3 F3 P0（2026-11-22）：公告扇出节流（默认关）。
 mod lan_fanout;
+// ⭐ §13.3 F3-b（2026-11-25）：带宽自适应第一刀 —— 用 `[sync-metrics] bytes=` 决定公告扇出档位（默认关）。
+mod lan_bw;
+// ⭐ 2026-11-25：被「同名但 uid 不同」拒绝的空间，退避窗口内不再打这一对（确认后立刻清零）。
+mod lan_refuse_backoff;
 // 配对载荷（B 片纯函数内核）：见 [`pairing`] 模块头 —— 二维码 / 短码 PAKE / 界面在接线那一片。
 // ⚠️ 本模块**不含任何密码学**：短码通道必须 PAKE，而选型要单独过一次目（见该文件头）。
 mod cap_limits;
@@ -877,6 +884,13 @@ pub fn run() {
             // **永远不碰运行中的桥**（它由外部 MCP 客户端长期占用，Windows 不允许覆盖运行中的 exe）。
             // 老配置仍指向安装目录那份 ⇒ 安装器侧另有「杀掉→改名腾位」兜底（`nsis/file-assoc-hooks.nsh`）。
             // 只在打包形态做（dev 构建继续用仓库里那份）；失败只打一行，行为退回旧口径。
+            // ⭐ 2026-12-01（清理）：**历史残留清理与"是不是打包形态"无关** —— dev 也会清。
+            //   来由：复制/清理原先整段都在 `#[cfg(not(debug_assertions))]` 里 ⇒ 开发机上
+            //   `mcp-bin` 里的旧 `index.mjs` / `paths.mjs` / `.old-*` 永远不会被收掉（实测踩到）。
+            //   复制本身仍只在打包形态做（dev 用仓库里那份）。
+            if let Some(data) = crate::db::app_data_dir_ref() {
+                crate::mcp_channel::cleanup_user_bridge_dir(&data);
+            }
             #[cfg(not(debug_assertions))]
             {
                 let res = app.path().resource_dir().ok();
@@ -1295,6 +1309,8 @@ pub fn run() {
             sync::mesh_ensure_defaults,
             // 阶段 1 · 冲突留痕与裁决（提示 UI 的两个入口；数据在本地表 `page_conflicts`）
             commands::list_page_conflicts,
+    commands::record_page_conflicts,
+
             commands::resolve_page_conflict,
             // 冲刺 §13.3 第 2 条（2026-09-23 第 49 轮）：**页级血统冲突**（记 / 读 / 裁决）。
             // ⚠️ 与上面那两条**不同族**：块级可逐块选一侧；页级是"两条独立血统撞上"（合不了）。
@@ -1641,6 +1657,9 @@ pub fn run() {
                             match app_handle.get_webview_window(&label) {
                                 Some(w) => {
                                     let _ = w.hide();
+                                    // ⭐ 2026-12-01：窗口不可见 ⇒ 外部 agent 的写回执要说清
+                                    //   "确认框要等你把窗口调出来"（本仓关窗＝隐藏，前端仍在）。
+                                    crate::frontend_tool::mark_window_visible(false);
                                     log_lifecycle(
                                         "window_close_requested",
                                         &format!("label={label}; 已隐藏（托盘常驻），进程继续"),
@@ -1667,6 +1686,10 @@ pub fn run() {
                 }
                 tauri::WindowEvent::Destroyed => {
                     log_lifecycle("window_destroyed", &format!("label={label}"));
+                }
+                // ⭐ 2026-12-01：窗口重新可见（点托盘/切回）⇒ 确认框又能被看到，位子复位。
+                tauri::WindowEvent::Focused(true) => {
+                    crate::frontend_tool::mark_window_visible(true);
                 }
                 _ => {}
             },

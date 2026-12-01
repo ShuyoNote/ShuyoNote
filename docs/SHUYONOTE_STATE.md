@@ -1,6 +1,10 @@
 # ShuyoNote 项目现状摘要（客户端 · 会话延续种子）
 
-> 本文件是**客户端权威现状**——新会话先读本文件，即可精确了解 ShuyoNote 客户端当前进度、已做取舍与下一步候选，无需依赖模糊回忆。**对齐到 2026-09-23**（对外交付线 `1.91.26`；`main` 与 `dev` 继续互相合并，见 §1）。
+> **本文件是**：客户端**架构与取舍**的长期种子（为什么这样分层、为什么这么选）。
+> ⚠️ **它不是"当前进度"的唯一出处**：本文件的进度段落**对齐到 2026-09-23**（当时对外交付线 1.91.26），
+> 之后两个月的同步 2.0／A1／U3/U4／MCP 进展**不在本文里**。
+> 👉 **当前状态以 [个人版规划与进展复核（2026-12-01）](plans/2026-12-01-personal-edition-status-review.md) 为准**；
+> 版本号/分支读数现场用 `git rev-parse --short dev main` ＋ `git tag --sort=-creatordate | head -1` 读，⛔ 别照抄本文旧数字。
 > 📌 本文里的**机器事实**（门禁条数 / 能力条数 / 命令数）由 `scripts/check-doc-facts.mjs` 门禁核对 `docs/TESTING.md` 的「机器事实」块；
 > 而**每条门禁的名字与挡住的事故**在 `docs/TESTING.md` 的表里 —— 查门禁请以那份表 ＋ `pnpm verify:list` 为准。
 > 项目根：`~/zhai/ShuyoNote`（Mac）/ `C:\Users\cnzen\zhai\repos\ShuyoNote`（Windows）；远端 gitcode（`origin`，权威）+ github（`github`，镜像）。

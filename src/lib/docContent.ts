@@ -995,10 +995,42 @@ export type ConflictChoice = "local" | "remote";
  *
  * ⚠️ 表 `page_conflicts` 由平台 schema 建（桌面 `db.rs::migrate` / Web `sqliteStore.ts`），
  * 两边列名逐字一致。
+ *
+ * ⭐ **2026-11-30（真机：点「留本地」报"冲突不存在或已裁决"）**：本函数必须**幂等**。
+ *
+ * 现场：CRDT 路径的冲突会随"每次打开页面"重复报（pending 没被消费）⇒ 原先每报一次就
+ * **删旧行 + 插新行（新 id）** ⇒ 提示条上拿的是**旧 id** ⇒ 用户点按钮时那条已经不在了。
+ * 口径：同一页同一块，若已有"未裁决且 reason/两侧快照都相同"的行 ⇒ **什么都不做**（保留原 id）；
+ * 只有内容变了才replace。这样提示条的 id 在多次打开之间保持稳定。
  */
 export function recordPageConflicts(db: ContentSql, pageId: string, conflicts: readonly BlockConflict[]): void {
   const now = Date.now();
   for (const cf of conflicts) {
+    const existing = db.query<{ id: string; reason: string; local_json: string; remote_json: string }>(
+      "SELECT id, reason, local_json, remote_json FROM page_conflicts WHERE page_id = ? AND block_id = ? AND resolved_at IS NULL",
+      [pageId, cf.blockId],
+    )[0];
+    if (existing) {
+      // ⭐ **2026-11-30（真机：点「留本地」一直报"冲突不存在或已裁决"）**：
+      //   同一个块**已经有未裁决行** ⇒ **就地更新、保留 id**（⛔ 不再“删旧插新”）。
+      //   原先按"快照是否逐字相同"去判幂等，而快照里的 JSON 每次投影会有细微差别（键序/元数据）
+      //   ⇒ 每次打开页面都换 id ⇒ 提示条手里的是旧 id ⇒ 点了就说"不存在"。
+      //   而"同一页同一块同时只该有一条未决行"本来就是这张表的语义 ⇒ 保留 id 是安全的。
+      if (
+        String(existing.reason) === String(cf.reason) &&
+        String(existing.local_json ?? "") === String(cf.localJson ?? "") &&
+        String(existing.remote_json ?? "") === String(cf.remoteJson ?? "")
+      ) {
+        continue; // 完全一样 ⇒ 连 UPDATE 都不做
+      }
+      db.run("UPDATE page_conflicts SET reason = ?, local_json = ?, remote_json = ? WHERE id = ?", [
+        String(cf.reason),
+        String(cf.localJson ?? ""),
+        String(cf.remoteJson ?? ""),
+        String(existing.id),
+      ]);
+      continue;
+    }
     db.run("DELETE FROM page_conflicts WHERE page_id = ? AND block_id = ? AND resolved_at IS NULL", [
       pageId,
       cf.blockId,
@@ -1065,6 +1097,18 @@ export function resolvePageConflict(db: ContentSql, conflictId: string, choice: 
   if (!row) throw new Error("冲突不存在或已裁决");
 
   const pageId = String(row.page_id);
+  // ⭐ **2026-11-30（真机缺陷：裁决旧冲突把正文写回旧快照）**：**裁决前先看正文列是不是待重建**。
+  //
+  // 现场（AMD，U4-FINAL-3）：两条 09:51 的旧 `missing-rev` 冲突一直挂着；点「留本地」之后
+  // 正文从「A-6 / B-7 / 第三行」变回「第一行 / 两台同改 / di」—— 因为裁决走的是
+  // 「**当前正文列** ＋ 冲突里的**旧块快照**」：正文列当时是"待重建"的旧值 ⇒ 拼回去就是旧内容。
+  // 口径（与合并那条 stale 守卫同一句）：**正文列待重建 ⇒ 拒绝裁决**，让用户先打开页面保存一次
+  // （保存会把正文列补成最新），再来裁决。⛔ 不许在落后的列上做"选一侧"这种破坏性写回。
+  if (textStale(db, pageId) === true) {
+    throw new Error(
+      "这一页的正文列还没重建（刚合并/裁决过）⇒ 现在裁决会把旧内容写回去；请先打开这一页、等它保存一次，再回来裁决",
+    );
+  }
   const page = readContent(db, pageId);
   if (!page) throw new Error("页面不存在");
 
@@ -1081,6 +1125,14 @@ export function resolvePageConflict(db: ContentSql, conflictId: string, choice: 
     choice,
     conflictId,
   ]);
+  // ⭐ 2026-12-01（U4 尾巴②）：裁决成功后清掉该页**待并状态**（与 Rust 侧同一口径）。
+  //   冲突路径每轮都 defer ⇒ pending 会累积（真机 6 条）；裁决完那些状态已经判过，留着只会反复再判。
+  //   ⚠️ 只在成功之后清；表不存在（老 Web 库）⇒ 忽略（不是错误）。
+  try {
+    db.run("DELETE FROM page_crdt_pending WHERE page_id = ?", [pageId]);
+  } catch {
+    /* 老库没有这张表：无事可清 */
+  }
 }
 
 /**

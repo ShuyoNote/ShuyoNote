@@ -2066,6 +2066,24 @@ export interface CommandMap {
   };
   /** 阶段 1 · 裁决一处冲突（`local` 或 `remote`；其余值两侧都报错，不默认选边）。 */
   resolve_page_conflict: { args: { conflictId: string; choice: string }; result: null };
+  /**
+   * ★ 2026-11-29（U4 缺口）· **界面侧判出的块级冲突落表**（CRDT 快捷路径用）。
+   *
+   * 为什么要有它：块级冲突原先只有内容级应用路径会记；CRDT 会话合并（Yjs）是"后写胜" ⇒ 静默覆盖。
+   * 字段与 `list_page_conflicts` 的读出形态对齐（`local_json` / `remote_json` 是对端与本地那两版的块 JSON）。
+   */
+  record_page_conflicts: {
+    args: {
+      pageId: string;
+      conflicts: Array<{
+        block_id: string;
+        reason: string;
+        local_json?: string | null;
+        remote_json?: string | null;
+      }>;
+    };
+    result: number;
+  };
   /** 阶段 1 · 正文文本的本地修复（合并/裁决产物补算；**只动正文**，不动内容与 dirty）。 */
   refresh_page_text: { args: { pageId: string; text: string }; result: boolean };
   /**

@@ -5,7 +5,7 @@ import { normalizeForMatch } from "../extract/normalize";
 import { readAttachmentTextVia, type DerivedTextQuery } from "./derivedText";
 import { ciphertextRefusalMessage, looksLikeCiphertext } from "../ciphertextSniff";
 import { a1AutoMergeEnabled, spaceAutoMergeEnabledFor } from "../crdt/a1Gate";
-import { shouldTakeRemote, readContent, readAllContents, writeContent, resolveSaveContent, localState, applyRemoteContent, pageConflictsOf, resolvePageConflict, recordLineageConflict, unresolvedLineageConflict, resolveLineageConflict, refreshPageTextIfStale, staleTextQueue, stashPendingRemote, pendingRemoteQueue, pendingRemoteSeq, pendingRemotePayload, clearPendingRemote, markPageDirty, takeRemoteWholePage, pageDocJsonInSpace, readPageCrdtState, writePageCrdtState, clearPageCrdtState, writePageProjectionIfChanged, type RemotePageRow } from "../docContent";
+import { shouldTakeRemote, readContent, readAllContents, writeContent, resolveSaveContent, localState, applyRemoteContent, pageConflictsOf, resolvePageConflict, recordPageConflicts, recordLineageConflict, unresolvedLineageConflict, resolveLineageConflict, refreshPageTextIfStale, staleTextQueue, stashPendingRemote, pendingRemoteQueue, pendingRemoteSeq, pendingRemotePayload, clearPendingRemote, markPageDirty, takeRemoteWholePage, pageDocJsonInSpace, readPageCrdtState, writePageCrdtState, clearPageCrdtState, writePageProjectionIfChanged, type RemotePageRow, type BlockConflict } from "../docContent";
 import { withCrdtWire, decodeCrdtWire } from "../crdt/wireState";
 import { resolveWorkspaceSyncScope, type ClaimScopeRow } from "../crdt/claimScope";
 import { applyRemoteCrdtState } from "../crdt/plane";
@@ -3712,7 +3712,21 @@ export function makeInvoke(store: SqliteStore) {
       resolvePageConflict(store, conflictId, choice);
       return null as T;
     }
-    if (cmd === "record_lineage_conflict") {
+    if (cmd === "record_page_conflicts") {
+      // ★ 2026-11-29（U4 缺口）：界面侧判出的块级冲突落表（CRDT 快捷路径）。
+      //   字段与 Rust 侧 `record_page_conflicts` 同一套（`block_id` / `reason` / `local_json` / `remote_json`）；
+      //   `pageId` 兼容驼峰与蛇形两种写法（与 `list_page_conflicts` 同一处置）。
+      const pid = String(a.pageId ?? a.page_id ?? "");
+      const list = Array.isArray(a.conflicts) ? (a.conflicts as Array<Record<string, unknown>>) : [];
+      const mapped: BlockConflict[] = list.map((c) => ({
+        blockId: String(c.block_id ?? c.blockId ?? ""),
+        reason: String(c.reason) === "missing-rev" ? "missing-rev" : "same-rev-different-content",
+        localJson: c.local_json === undefined || c.local_json === null ? undefined : String(c.local_json),
+        remoteJson: c.remote_json === undefined || c.remote_json === null ? undefined : String(c.remote_json),
+      }));
+      recordPageConflicts(store, pid, mapped);
+      return mapped.length as T;
+    }    if (cmd === "record_lineage_conflict") {
       // 冲刺 §13.3 第 2 条：**页级**血统冲突的留痕（去重口径在那一层 —— 同一对指纹只提一次）。
       // ⚠️ 字段名对齐 Rust 侧的 snake_case（前端两边同一套读法，与上面块级那两条同一手法）。
       const args = a.args ?? a;

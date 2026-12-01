@@ -169,6 +169,19 @@ pub fn resolve_config() -> Option<ChannelConfig> {
     })
 }
 
+/// 把端口写进**公布文件**；失败时**出声**（返回 Err，并且已经 eprintln）。
+///
+/// 为什么单独成函数（2026-11-30 真机）：原来的 `let _ = std::fs::write(...)` 静默吞掉错误，
+/// 结果"日志说已写、桥读不到" —— 外部 agent 连不上，却没有任何线索。判据钉住失败路径。
+pub fn publish_port(port_file: &str, port: u16) -> Result<(), String> {
+    std::fs::write(port_file, port.to_string()).map_err(|e| {
+        let msg = format!(
+            "[mcp] 端口公布文件写不进去（{port_file}）：{e} —— 桥会读不到端口、外部 agent 连不上（通道本身仍在跑）"
+        );
+        eprintln!("{msg}");
+        msg
+    })
+}
 /// 一次请求的判定与执行 ✓（**纯函数形态**：给定配置 ＋ 请求头 ＋ 请求体 ⇒ 状态码 ＋ 响应体 ✓）。
 pub fn handle_request(
     cfg: &ChannelConfig,
@@ -1229,8 +1242,16 @@ pub(crate) fn ensure_bridge_copy_in(
     let dir = bridge_user_dir(app_data);
     std::fs::create_dir_all(&dir).ok()?;
     let dst_bin = dir.join(bridge_bin_name());
-    let size = |p: &std::path::Path| std::fs::metadata(p).ok().map(|m| m.len());
-    if size(&src_bin) != size(&dst_bin) {
+    // ⭐ **2026-12-01（MCP 深度检查发现）**：原先只比**文件大小** —— 同一尺寸、不同内容的桥
+    //   （改编译参数/小修后长度刚好一样）就**永远不会被换掉**，而客户端配置指向的正是这份副本。
+    //   改成比**内容**（268KB 读一次，只发生在启动时，成本可忽略）。
+    let same_content = |a: &std::path::Path, b: &std::path::Path| -> bool {
+        match (std::fs::read(a), std::fs::read(b)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false, // 读不动就当"不同" ⇒ 走复制（复制失败也不会更糟）
+        }
+    };
+    if !same_content(&src_bin, &dst_bin) {
         let tmp = dir.join(format!("{}.new", bridge_bin_name()));
         let _ = std::fs::remove_file(&tmp);
         std::fs::copy(&src_bin, &tmp).ok()?;
@@ -1254,32 +1275,78 @@ pub(crate) fn ensure_bridge_copy_in(
             let _ = std::fs::set_permissions(&dst_bin, std::fs::Permissions::from_mode(0o755));
         }
     }
-    // 顺手把 Node 桥的伴随文件也带上（老包/过渡期；缺了不影响 Rust 桥）。
-    for extra in ["index.mjs", "paths.mjs"] {
-        let s = src_dir.join(extra);
-        if s.is_file() {
-            let d = dir.join(extra);
-            if size(&s) != size(&d) {
-                let _ = std::fs::copy(&s, &d);
-            }
-        }
-    }
-    // 清掉历史版本留下的副本（best effort：正在跑的那份删不掉 ⇒ 忽略错误，下次启动再清）。
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        let prefix = format!("{}.old-", bridge_bin_name());
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with(&prefix) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
     Some(dst_bin)
+}
+
+/// ⭐ **2026-12-01（清理）**：清掉用户桥目录里的历史残留 —— **与"资源里有没有桥"无关**。
+///
+/// 为什么单独一个函数：开发形态（`target\debug`）里资源目录常常没有 `mcp/shuyonote-mcp.exe`
+/// ⇒ `ensure_bridge_copy_in` 会在第一行就 `return None` ⇒ 里面的清理**根本不会跑**（第一次就踩了）。
+/// 口径（只删三类，⛔ 用户自己放的东西一律不碰）：
+///   ① `<桥名>.old-*` —— 旧版本替换时留下的 exe 备份；
+///   ② `index.mjs` / `paths.mjs` —— 已废弃的 Node 桥伴随文件（现在配置指向 Rust 桥 exe）；
+///   ③ 零碎的版本标记（文件名以数字开头、含点、≤ 8 字节；历史出现过 `2.1.8` 这种）。
+pub(crate) fn cleanup_user_bridge_dir(app_data: &std::path::Path) {
+    let dir = bridge_user_dir(app_data);
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let prefix = format!("{}.old-", bridge_bin_name());
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let is_old_bin = name.starts_with(&prefix);
+        let is_legacy_js = name == "index.mjs" || name == "paths.mjs";
+        // ③ 零碎的版本标记（以数字开头、含点、≤ 8 字节；历史出现过 `2.1.8` 这种）。
+        let is_stale_marker = e
+            .metadata()
+            .map(|m| {
+                m.is_file()
+                    && m.len() <= 8
+                    && name.chars().next().is_some_and(|c| c.is_ascii_digit())
+                    && name.contains('.')
+            })
+            .unwrap_or(false);
+        // ④ **旧方案的版本子目录**（`mcp-bin/<版本>/`，2026-11-07 起改成稳定路径后废弃）：
+        //    只在"里面全是桥的产物"时才整目录删 —— ⛔ 用户往里放过别的东西就不碰。
+        let is_legacy_version_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false)
+            && name.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && name.matches('.').count() >= 2
+            && dir_has_only_bridge_artifacts(&e.path());
+        if is_legacy_version_dir {
+            let _ = std::fs::remove_dir_all(e.path());
+            continue;
+        }
+        if is_old_bin || is_legacy_js || is_stale_marker {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// 这个目录里**只有**桥自己的产物吗（递归口径：只认 exe / 两个 Node 伴生 / `.old-*` 备份）。
+fn dir_has_only_bridge_artifacts(dir: &std::path::Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut any = false;
+    for e in rd.flatten() {
+        any = true;
+        let name = e.file_name().to_string_lossy().to_string();
+        let known = name == bridge_bin_name()
+            || name == "index.mjs"
+            || name == "paths.mjs"
+            || name.starts_with(&format!("{}.old-", bridge_bin_name()));
+        if !known {
+            return false;
+        }
+    }
+    any // 空目录也算"只有桥的产物"（没有用户东西）
 }
 
 /// 生产路径：用应用数据目录复制桥（启动时调；见 `lib.rs` 的 `.setup()`）。
 pub fn ensure_bridge_copy(resource_dir: Option<&std::path::Path>) -> Option<PathBuf> {
     let data = crate::db::app_data_dir_ref()?;
+    // ⭐ 2026-12-01：先清历史残留（与资源目录在不在无关；见 `cleanup_user_bridge_dir` 的说明）
+    cleanup_user_bridge_dir(&data);
     ensure_bridge_copy_in(&data, resource_dir)
 }
 
@@ -1377,7 +1444,9 @@ fn start_listener(cfg: ChannelConfig) -> Result<Running, String> {
     let stop_thread = stop.clone();
     // 端口公布 ✓（写文件而不是 stdout/stderr：App 与桥之间没有 stdio 关系 ✓）
     let port_file = cfg.port_file.clone();
-    let _ = std::fs::write(&port_file, addr.port().to_string());
+    // ⭐ 2026-11-30：**失败要出声**（原先 `let _ =` 静默吞掉：实测 env 指到不可写路径时，
+    //   日志仍打印"端口已写到公布文件 ✓"，而桥那边读不到端口 ⇒ 外部 agent 连不上，现场极难查）。
+    publish_port(&port_file, addr.port());
     let handle = std::thread::spawn(move || {
         while !stop_thread.load(Ordering::SeqCst) {
             match listener.accept() {
@@ -1921,11 +1990,78 @@ mod bridge_path_tests {
         assert_eq!(updated, copy, "升级不能换路径（客户端配置不失效）");
         assert_eq!(std::fs::read(&copy).unwrap(), b"bridge-bytes-v2-longer");
 
+        // ⭐ 2026-12-01（MCP 深度检查）：**同尺寸、不同内容**也必须替换 ——
+        //   原先只比文件大小 ⇒ 这种"改了几字节"的升级永远换不掉，而客户端配置指向的正是这份副本。
+        std::fs::write(&src, b"bridge-bytes-v3-longer").unwrap(); // 与上一版**等长**
+        assert_eq!(
+            std::fs::metadata(&src).unwrap().len(),
+            b"bridge-bytes-v3-longer".len() as u64
+        );
+        let same_len = ensure_bridge_copy_in(&app, Some(&res)).expect("等长升级也要成功");
+        assert_eq!(same_len, copy, "等长升级同样不能换路径");
+        assert_eq!(
+            std::fs::read(&copy).unwrap(),
+            b"bridge-bytes-v3-longer",
+            "⛔ 只比大小的实现会在这里静默留在旧内容"
+        );
+
         // 解析优先用用户目录复制件（哪怕资源目录里也有、exe 旁边也有仓库）
         assert_eq!(
             resolve_bridge_from(&root.join("nowhere"), Some(&res), Some(&copy)),
             Some(copy.clone()),
             "用户目录复制件必须优先"
+        );
+
+        // ⭐ 2026-12-01（清理）：用户目录里**不再留 Node 桥伴随文件**，且历史残留会被顺手清掉。
+        //   资源目录里**故意放上** index.mjs / paths.mjs ⇒ 老实现会复制过来，新实现不许。
+        std::fs::write(res.join("mcp").join("index.mjs"), b"legacy").unwrap();
+        std::fs::write(res.join("mcp").join("paths.mjs"), b"legacy").unwrap();
+        // 模拟历史残留：`index.mjs`（旧实现复制的）、零字节版本标记、旧 exe 备份
+        let user_dir = app.join("mcp-bin");
+        std::fs::write(user_dir.join("index.mjs"), b"stale").unwrap();
+        std::fs::write(user_dir.join("2.0.9"), b"").unwrap();
+        std::fs::write(
+            user_dir.join(format!("{}.old-123", bridge_bin_name())),
+            b"old",
+        )
+        .unwrap();
+        // 用户自己放的文件：⛔ 不许误删
+        std::fs::write(user_dir.join("keep-me.txt"), b"mine").unwrap();
+
+        // 旧方案的版本子目录：里面只有桥产物 ⇒ 整目录清掉；用户往里面放过东西 ⇒ 不碰
+        let ver_dir = user_dir.join("2.1.8");
+        std::fs::create_dir_all(&ver_dir).unwrap();
+        std::fs::write(ver_dir.join("index.mjs"), b"old").unwrap();
+        let keep_dir = user_dir.join("3.0.0");
+        std::fs::create_dir_all(&keep_dir).unwrap();
+        std::fs::write(keep_dir.join("mine.txt"), b"user").unwrap();
+
+        // 生产入口的顺序是「先 cleanup，再 ensure」——这里照同一条顺序，避免判据与实现各说各话
+        cleanup_user_bridge_dir(&app);
+        let cleaned = ensure_bridge_copy_in(&app, Some(&res)).expect("清理那次也要成功");
+        assert_eq!(cleaned, copy, "清理不换路径");
+        assert!(
+            !user_dir.join("index.mjs").exists(),
+            "用户目录不该再留 Node 桥伴随文件（旧实现会复制它）"
+        );
+        assert!(!user_dir.join("2.0.9").exists(), "零字节版本标记该被清掉");
+        assert!(
+            !user_dir
+                .join(format!("{}.old-123", bridge_bin_name()))
+                .exists(),
+            "旧 exe 备份该被清掉"
+        );
+        assert!(
+            !ver_dir.exists(),
+            "旧方案的版本子目录（只含桥产物）该被整目录清掉"
+        );
+        assert!(
+            keep_dir.join("mine.txt").exists(),
+            "版本号目录里只要有用户文件就不许删"
+        );
+        assert!(
+            user_dir.join("keep-me.txt").exists(),
+            "⛔ 用户自己放的文件不许删（清理只认三类文件名）"
         );
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1979,6 +2115,28 @@ mod bridge_path_tests {
     /// `\\?\C:\...` 设备路径。面板把它原样填进配置片段，用户看到的是一串 `\\\\?\\`。
     /// Node 碰巧认（实测能 initialize），但这不是"对"—— 这里钉死"给人看的路径必须是普通路径"。
     #[test]
+    fn publish_port_reports_failure_instead_of_swallowing() {
+        // 失败路径：父目录不存在 ⇒ 必须是 **Err**（不许静默成功）
+        let bad = std::env::temp_dir()
+            .join(format!("shuyonote-port-bad-{}", std::process::id()))
+            .join("no-such-dir")
+            .join("port");
+        let r = publish_port(bad.to_str().unwrap(), 1234);
+        assert!(
+            r.is_err(),
+            "写不进去时必须返回 Err（原先 let _ = 静默吞掉）"
+        );
+        assert!(
+            r.unwrap_err().contains("端口公布文件写不进去"),
+            "错误里要带上给用户看的线索"
+        );
+
+        // 成功路径：文件内容就是端口号
+        let good = std::env::temp_dir().join(format!("shuyonote-port-ok-{}", std::process::id()));
+        publish_port(good.to_str().unwrap(), 4321).unwrap();
+        assert_eq!(std::fs::read_to_string(&good).unwrap(), "4321");
+        let _ = std::fs::remove_file(&good);
+    }
     fn verbatim_paths_are_shown_as_plain_paths() {
         assert_eq!(
             display_path(std::path::Path::new(

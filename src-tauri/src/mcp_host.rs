@@ -24,6 +24,31 @@
 
 use crate::plugins;
 
+/// ⭐ **2026-12-01（MCP 规划：软限流）**：每个外部会话最近 60 秒的调用时间戳。
+///
+/// 只用于**提示**（超 `cap_limits::MCP_CALLS_PER_MIN_SOFT` ⇒ 响应加 `rate_hint` ＋ 一行 `eprintln`），
+/// ⛔ **不拒绝**：批处理天然高频，硬限会打断合法用法；真滥用再加硬限（那时也有读数）。
+fn rate_window(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>> {
+    static WINDOW: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>>,
+    > = std::sync::OnceLock::new();
+    WINDOW.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// 记一次调用，返回"最近 60 秒内第几次"（从 1 开始）。
+pub(crate) fn note_call_for_rate(session_id: &str) -> usize {
+    let now = std::time::Instant::now();
+    let mut guard = match rate_window().lock() {
+        Ok(g) => g,
+        Err(e) => return e.into_inner().len(), // 锁中毒：退化成"不判"，⛔ 不 panic
+    };
+    let v = guard.entry(session_id.to_string()).or_default();
+    v.retain(|t| now.duration_since(*t).as_secs() < 60);
+    v.push(now);
+    v.len()
+}
+
 /// **只读工具清单**（M1 的 8 条 ✓）—— 直接**内嵌生成物** ✓。
 ///
 /// ⚠️ 为什么不在这里手写一份（或从注册表现算一份）：`capabilities/mcp-tools.json` 是
@@ -158,6 +183,15 @@ pub(crate) fn handle_external_call_with(
     // ⭐ 2026-10-31：`pages.search` 的信封要如实给 `truncated` ⇒ 外部面替它**多取一条**
     // （能力面保持裸数组，插件面契约不动；见 [`search_probe_args`]）。
     let (dispatch_args, search_want) = search_probe_args(method, args_json);
+    // ⭐ 2026-12-01（软限流）：先记一次调用；只提示不拒绝（口径见 `cap_limits::MCP_CALLS_PER_MIN_SOFT`）。
+    let calls_last_min = note_call_for_rate(session_id);
+    let rate_hot = calls_last_min > crate::cap_limits::MCP_CALLS_PER_MIN_SOFT;
+    if rate_hot {
+        eprintln!(
+            "[mcp] rate_hint：会话 {session_id} 最近 60 秒第 {calls_last_min} 次调用（阈值 {}，⚠️ 仅提示不拒绝）",
+            crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
+        );
+    }
     // ① 跑这次调用，并把**它产出的草稿**收上来 ✓（外部路以前没人取 ⇒ 静默丢掉 ✗）
     let (out, drafts) = plugins::with_fresh_drafts(|| {
         plugins::with_external_caller(session_id, granted, || {
@@ -178,7 +212,14 @@ pub(crate) fn handle_external_call_with(
         })
     });
     if drafts.is_empty() {
-        return out;
+        // 只读调用也带提示（读面同样可能被死循环刷）；失败结果原样透出，不因提示而改错误。
+        return out.map(|s| {
+            if rate_hot {
+                inject_rate_hint(&s, calls_last_min)
+            } else {
+                s
+            }
+        });
     }
     // ② 交出去 ✓；③ 回给 agent 的话**如实**（是「待确认」就不许说成「已写入」✗）
     let source = format!("external:{session_id}");
@@ -228,8 +269,54 @@ pub(crate) fn handle_external_call_with(
                 ),
             );
         }
+        // ⭐ **2026-12-01（MCP 规划：关窗回执）**：本仓「关窗」＝隐藏到托盘（进程与前端都还在），
+        //   用户看不到确认框 ⇒ agent 不能把 `drafted:true` 读成"马上落库"。
+        //   只在**窗口不可见**时补两个字段；`note` 已有更具体的（delivered:false）就不覆盖。
+        if rate_hot {
+            obj.insert(
+                "rate_hint".into(),
+                serde_json::Value::String(format!(
+                    "本会话最近 60 秒第 {calls_last_min} 次调用（阈值 {}）—— 只是提示，不会拒绝",
+                    crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
+                )),
+            );
+        }
+        if !crate::frontend_tool::is_window_visible() {
+            obj.insert("window_visible".into(), serde_json::Value::Bool(false));
+            // 能力层常常已经写了一句「草稿已生成，用户确认后才落库」——那句**没说窗口是隐藏的**
+            // ⇒ 有就追加、没有就新建（⛔ 不要覆盖掉已有更具体的话，比如 delivered:false 那条）。
+            const HIDDEN: &str =
+                "窗口当前不可见（已隐藏到托盘）：确认框要等你把窗口调出来才会看到；在此之前不会落库。";
+            let merged = obj
+                .get("note")
+                .and_then(|n| n.as_str())
+                .filter(|s| !s.contains("窗口不可见"))
+                .map(|s| format!("{s}｜{HIDDEN}"))
+                .unwrap_or_else(|| HIDDEN.to_string());
+            obj.insert("note".into(), serde_json::Value::String(merged));
+        }
     }
     Ok(v.to_string())
+}
+
+/// ⭐ **2026-12-01（软限流）**：给结果对象补一个 `rate_hint`（数组/非对象一律原样返回）。
+///
+/// 只加提示、**不改数据**：批处理类工具的数组结果照旧是数组，agent 不会因为多一个字段就不认识。
+fn inject_rate_hint(out: &str, calls_last_min: usize) -> String {
+    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(out) {
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert(
+                "rate_hint".into(),
+                serde_json::Value::String(format!(
+                    "本会话最近 60 秒第 {calls_last_min} 次调用（阈值 {}）—— 只是提示，不会拒绝；\
+                     如果是死循环请自己收敛，批处理不受影响",
+                    crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
+                )),
+            );
+            return v.to_string();
+        }
+    }
+    out.to_string()
 }
 
 /// `pages.search` 的 limit 默认值 —— 与 `plugins::dispatch_capability` 里
@@ -494,6 +581,34 @@ mod tests {
 
     /// 权限不够时**点名缺哪个** ✓ —— 与插件那条路**同一份**消息与错误码 ✓（判定只有一处 ✓）。
     #[test]
+    /// ⭐ **2026-12-01（MCP 软限流）**：只提示、不拒绝，且**不改坏数组结果**。
+    #[test]
+    fn rate_hint_is_advisory_and_never_breaks_array_results() {
+        // ① 对象结果 ⇒ 加字段（其它字段原样）
+        let obj = r#"{"ok":true,"result":[1,2]}"#;
+        let hinted = inject_rate_hint(obj, 241);
+        let v: serde_json::Value = serde_json::from_str(&hinted).unwrap();
+        assert_eq!(v["ok"], serde_json::json!(true), "原字段不许动：{hinted}");
+        assert_eq!(v["result"], serde_json::json!([1, 2]));
+        let hint = v["rate_hint"].as_str().unwrap_or_default();
+        assert!(hint.contains("241"), "提示里要有本次计数：{hint}");
+        assert!(hint.contains("不会拒绝"), "提示必须说清『不拒绝』：{hint}");
+
+        // ② 数组结果（读面裸数组）⇒ **原样返回**（多一个字段会让客户端解析失败）
+        let arr = r#"[{"id":"a"},{"id":"b"}]"#;
+        assert_eq!(inject_rate_hint(arr, 300), arr);
+
+        // ③ 非 JSON / 错误体 ⇒ 原样返回（不因提示改错误）
+        let err = "permission_denied: 需要权限 write:pages";
+        assert_eq!(inject_rate_hint(err, 300), err);
+
+        // ④ 阈值内不提示：计数函数本身可核（同会话连续 3 次 ⇒ 递增）
+        let s = format!("rate-test-{}", std::process::id());
+        assert!(note_call_for_rate(&s) >= 1);
+        assert!(note_call_for_rate(&s) >= 2);
+    }
+
+    #[test]
     fn missing_permission_is_denied_by_the_same_judgement() {
         let session = "sdk-denied-1";
         // `pages.count` 需要 `read:pages`（`capabilities_gen.rs` ✓）⇒ 一个都不授予 ⇒ 必拒 ✓
@@ -505,6 +620,16 @@ mod tests {
         assert!(
             err.contains("read:pages"),
             "要点名「缺哪个权限」（给人看的那半 ✓）：{err}"
+        );
+        // ⭐ 2026-12-01（MCP 深度检查）：外部接入**没有 manifest** ⇒ 拒绝话必须指路「面板切档位」，
+        //   不许叫外部 AI 去查一个它没有的东西（插件那条路仍保留 manifest 措辞，见 plugins.rs）。
+        assert!(
+            !err.contains("manifest"),
+            "外部接入的拒绝话不许提 manifest（那是插件的概念）：{err}"
+        );
+        assert!(
+            err.contains("AI 接入") && err.contains("可写"),
+            "外部接入的拒绝话要指路「面板里把档位切到可写」：{err}"
         );
         let rows = audit_of(&format!("external:{session}"));
         assert_eq!(
@@ -1293,8 +1418,61 @@ mod w3_draft_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `pages.update`（2026-10-17）：MCP 的**整页替换**入口 —— 同样只产出草稿。
-    /// 判据：草稿真的交出去、kind 是 `update_page`、payload 带着**目标页 id**（⛔ 不带=不知道改哪页 ✗）。
+    /// ⭐ **2026-12-01（MCP 规划：关窗回执）**：窗口隐藏（隐藏到托盘）时，写回执必须说清
+    /// 「草稿已入队，但确认框要等你把窗口调出来」—— 不许让 agent 把 `drafted:true` 读成"马上落库"。
+    #[test]
+    fn hidden_window_is_reported_in_the_write_envelope() {
+        let _serial = DRAFT_SINK_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (dir, space) = private_app_data_dir("hidden", "p-hidden-1");
+        set_external_draft_sink(|_, _| {});
+
+        let cap = crate::capabilities_gen::lookup("pages.create").expect("pages.create 必须存在 ✓");
+        let perm = cap
+            .permission
+            .expect("写能力必须有 permission（注册表里写着 ✓）");
+
+        // 窗口隐藏 ⇒ 调一次外部写
+        crate::frontend_tool::mark_window_visible(false);
+        let out = crate::plugins::with_active_space_in_test(&space, &dir, || {
+            handle_external_call(
+                "sdk-hidden-1",
+                &[perm.to_string()],
+                "pages.create",
+                r#"{"title":"隐藏窗口写","content":"x"}"#,
+            )
+        })
+        .expect("外部写请求本身应当成功（它产出的是草稿 ✓）");
+        // 立刻复位（并行测试共用这个位 ⇒ 断言之前就还原，避免影响别人）
+        crate::frontend_tool::mark_window_visible(true);
+
+        assert!(
+            out.contains("\"window_visible\":false"),
+            "窗口隐藏时回执必须带 window_visible:false ✓：{out}"
+        );
+        assert!(
+            out.contains("窗口当前不可见") && out.contains("不会落库"),
+            "必须说清『确认框要等窗口调出来才看到、在此之前不会落库』✓：{out}"
+        );
+        // 窗口可见时**不许**再出现这些字段（避免噪声）
+        let out2 = crate::plugins::with_active_space_in_test(&space, &dir, || {
+            handle_external_call(
+                "sdk-hidden-2",
+                &[perm.to_string()],
+                "pages.create",
+                r#"{"title":"可见窗口写","content":"y"}"#,
+            )
+        })
+        .expect("窗口可见时同样只产草稿");
+        assert!(
+            !out2.contains("window_visible"),
+            "窗口可见时回执不该带 window_visible ✓：{out2}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `pages.update`（2026-10-17）：MCP 的**整页替换**入口 —— 同样只产出草稿。    /// 判据：草稿真的交出去、kind 是 `update_page`、payload 带着**目标页 id**（⛔ 不带=不知道改哪页 ✗）。
     #[test]
     fn pages_update_is_drafted_with_target_page_id() {
         let _serial = DRAFT_SINK_TEST_LOCK

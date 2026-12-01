@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { SqliteStore, setWasmBytesProvider } from "./platform/sqliteStore";
-import { applyBlockSnapshots, applyRemoteContent, blockSnapshotsOf, clearPendingRemote, localState, markPageDirty, markTextStale, mergeBlocks, mergePageBlocks, mergeRemoteContent, pageConflictsOf, pendingRemotePayload, pendingRemoteQueue, pendingRemoteSeq, readAllContents, readContent, recordLineageConflict, recordPageConflicts, refreshPageTextIfStale, replaceBlockContent, resolveLineageConflict, resolvePageConflict, resolveSaveContent, shouldTakeRemote, staleTextQueue, stashPendingRemote, takeRemoteWholePage, textStale, unresolvedLineageConflict, upsertRemoteContent, writeContent, writeContentText, writePageProjectionIfChanged, type BlockMergeOutcome, type BlockSnapshot, type DocContent } from "./docContent";
+import { applyBlockSnapshots, applyRemoteContent, blockSnapshotsOf, clearPendingRemote, clearTextStale, localState, markPageDirty, markTextStale, mergeBlocks, mergePageBlocks, mergeRemoteContent, pageConflictsOf, pendingRemotePayload, pendingRemoteQueue, pendingRemoteSeq, readAllContents, readContent, recordLineageConflict, recordPageConflicts, refreshPageTextIfStale, replaceBlockContent, resolveLineageConflict, resolvePageConflict, resolveSaveContent, shouldTakeRemote, staleTextQueue, stashPendingRemote, takeRemoteWholePage, textStale, unresolvedLineageConflict, upsertRemoteContent, writeContent, writeContentText, writePageProjectionIfChanged, type BlockMergeOutcome, type BlockSnapshot, type DocContent } from "./docContent";
 import { assignBlockRevs, canonicalContent } from "./blockRev";
 
 beforeAll(() => {
@@ -557,6 +557,53 @@ describe("docContent 的冲突留痕与裁决（表 page_conflicts）", () => {
     expect(() => resolvePageConflict(db, id, "remote")).toThrow("冲突不存在或已裁决");
   });
 
+  it("★ 2026-11-30 真机缺陷：**正文列待重建时不许裁决**（否则把旧快照写回、冲掉新内容）", async () => {
+    const db = await freshDb();
+    seedPage(db, "p1", { title: "页", json: doc(blk("b1", 3, "当前正文")), text: "" });
+    recordPageConflicts(db, "p1", [
+      {
+        blockId: "b1",
+        reason: "missing-rev" as const,
+        localJson: JSON.stringify(blk("b1", null, "旧快照")),
+        remoteJson: JSON.stringify(blk("b1", null, "另一版")),
+      },
+    ]);
+    const id = pageConflictsOf(db, "p1")[0].id;
+
+    // 打上"待重建"（真实场景：刚合并/裁决过，正文列还没跟上）
+    markTextStale(db, "p1");
+    expect(() => resolvePageConflict(db, id, "local")).toThrow("正文列还没重建");
+    // 拒绝时**一个字都不许动**：冲突仍未决、正文仍是原文
+    expect(pageConflictsOf(db, "p1")).toHaveLength(1);
+    expect(bodiesOf(readContent(db, "p1")!.json)).toEqual(["当前正文"]);
+
+    // 补齐正文列（= 用户打开页面保存过一次）之后，裁决恢复正常
+    clearTextStale(db, "p1");
+    resolvePageConflict(db, id, "local");
+    expect(bodiesOf(readContent(db, "p1")!.json)).toEqual(["旧快照"]);
+    expect(pageConflictsOf(db, "p1")).toEqual([]);
+  });
+  it("★ 2026-11-30：重复记同一份冲突**不换 id**（提示条上的 id 才点得动）", async () => {
+    const db = await freshDb();
+    seedPage(db, "p1", { title: "页", json: doc(blk("b1", 3, "现状")), text: "" });
+    const cf = {
+      blockId: "b1",
+      reason: "same-rev-different-content" as const,
+      localJson: JSON.stringify(blk("b1", null, "A-13")),
+      remoteJson: JSON.stringify(blk("b1", null, "B-13")),
+    };
+    recordPageConflicts(db, "p1", [cf]);
+    const first = pageConflictsOf(db, "p1")[0].id;
+    recordPageConflicts(db, "p1", [cf]); // 同一份（模拟"再打开一次页面"）
+    const again = pageConflictsOf(db, "p1");
+    expect(again).toHaveLength(1);
+    expect(again[0].id).toBe(first);
+    // 内容变了：**就地更新、id 不变**（提示条手里那个 id 必须一直有效）
+    recordPageConflicts(db, "p1", [{ ...cf, remoteJson: JSON.stringify(blk("b1", null, "B-14")) }]);
+    const updated = pageConflictsOf(db, "p1")[0];
+    expect(updated.id).toBe(first);
+    expect(updated.remoteJson).toContain("B-14");
+  });
   it("★ applyRemoteContent：冲突时**落表**且覆盖语义不变（仍用远端原样）", async () => {
     const db = await freshDb();
     const localJson = doc(blk("b1", 2, "我改的"));

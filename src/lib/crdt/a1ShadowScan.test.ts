@@ -310,6 +310,16 @@ describe.skipIf(!RUN)("A1 影子扫描（只读）", () => {
       },
     };
     console.log(JSON.stringify(report, null, 2));
+    // ⭐ 2026-11-30：**同时把 JSON 写到文件**（`A1_SHADOW_OUT` 指定路径时）。
+    //
+    // 为什么：调度脚本原先靠"从 stdout 里抠 JSON"落盘，而 vitest 的彩色/多行输出会把那段
+    // 弄成不可解析的形状 ⇒ 11-27 / 28 / 29 三天**扫描通过但 JSON 没落**（历史里写 "could not extract json"）。
+    // 落盘交给测试自己最可靠（同一个对象、同一时刻），脚本只读文件。
+    const outPath = process.env.A1_SHADOW_OUT;
+    if (outPath) {
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(outPath, JSON.stringify(report, null, 2), "utf8");
+    }
     console.log(
       `A1 影子：无差异 ${report.totals.no_change} ｜ 多块 ${report.totals.merged_more_blocks}` +
         ` ｜ 少块 ${report.totals.merged_fewer_blocks} ｜ 投影不一致 ${report.totals.projection_mismatch}` +

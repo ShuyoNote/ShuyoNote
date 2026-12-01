@@ -1,6 +1,7 @@
-# U3/U4 片4 真机操作单（待执行）
+# U3/U4 片4 真机操作单（U4 已验通、U3 只剩 60s）
 
-状态：**待执行**（owner 2026-11-22；本页只写步骤与判据，⛔ 未执行）
+状态：**部分完成（U4 已验通；U3 只剩 60s 一条读数）**（owner 2026-11-22 起；本页仍是操作单）
+证据：`./2026-11-28-u4-crdt-path-conflict-gap.md` §7/§8（U4 两条路径验通）｜`./2026-12-01-personal-edition-status-review.md` §3（U3：401 有读数、60s 仍缺）
 依据：[U4 冲突引导契约](2026-11-13-u4-conflict-guidance-contract.md) §5 片4｜
 [U3 失败恢复契约](2026-11-12-u3-failure-recovery-contract.md) §5 片4｜
 [交接单](2026-11-12-personal-sync2-handoff.md) §15
@@ -13,6 +14,26 @@
 1) 两台跑同一 dev 构建：各自 `git rev-parse --short HEAD`，短 SHA 必须一致并把值记下来。
 2) 同一 Wi-Fi/网段、LAN 已配对；只用测试空间。
 3) 先让同一页两边收敛：打开同一页、等一轮成功，记最后一次成功时刻。
+⭐ 2026-11-26 真机补的第 0 条（**原单漏了，缺它测不出块级冲突**）：
+   **A1 自动合并必须开着** —— 默认关时远端状态只进 `page_crdt_pending`、**不会合并**
+   （`main.tsx` 里 `mergeRemotePageState(..., a1AutoMergeEnabled() && spaceAutoMergeEnabled(db))`），
+   而没有合并就不会产生 `page_conflicts`，界面上自然没有「这一页有 1 处冲突」。
+   开法：DevTools → Application → Local Storage → `shuyonote:crdt.autoMerge = 1`（按空间可用 `…autoMerge.<spaceId>`），然后重载。
+⭐ 2026-11-26 真机补的第 0.5 条：**这一页的血统必须同源**（护栏会拒绝合并两条独立血统）。
+   做法：**只用 A 新建的页**，B 那边**没有**这页的状态（会承接 A 的血统）。
+   ⚠️ 若某页历史上被"空页 upsert"污染过（如 U4-BLOCK-1747），会永久分叉 ⇒ 删掉重开新页，别在它身上点"采用对端"绕。
+⭐ 2026-11-30 真机补的第 0.6 条（**这是最容易白跑一轮的一条**）：**双向拉取都要先各成功一次**。
+   实测（2026-11-29 U4-FINAL-2）：A 拉 B 的日志是 `拉 <B> ⇒ secret=**无（从未配对过）** · space=<测试空间>`
+   之后**没有** `[sync-metrics] space=<测试空间>` 那一行，而反向（B 拉 A）是 `入站拉取 since=… ⇒ 200` 正常。
+   ⇒ **单向信任**：B 能拿 A 的改动、**A 拿不到 B 的** ⇒ 冲突只会在 B 侧出现，A 侧永远"没有变化"（会误判成 bug）。
+   判据（开测前各做一次）：
+     · A 侧日志应有 `[sync-metrics] space=<测试空间> … fetched≥1/applied≥1`（至少一次非零）
+     · B 侧同理（他们那边拉 A 的 metric 非零）
+     · 任何一侧出现 `secret=无` 且随后没有 metric 行 ⇒ **先重新配对那个空间**，别开测。
+⭐ 2026-11-30 真机补的第 0.7 条：**开测前清掉该页所有"未裁决"冲突**。
+   未裁决的 `page_conflicts` 行会让那一页**一直**弹条（设计如此：不静默、不自动消失），
+   于是"基线"永远读不准（实例：U4-FINAL 上 11-28 10:30 那行挂到 11-29 还在弹）。
+   查法：`SELECT COUNT(*) FROM page_conflicts WHERE page_id=? AND resolved_at IS NULL` ⇒ 必须为 0。
 4) A 起日志（窗口别关）：
    cd C:\Users\cnzen\zhai\repos\ShuyoNote
    $env:SHUYONOTE_MESH_AUTOSYNC="0"   # 只暂停 A 的自动轮；手动同步照旧
@@ -88,6 +109,19 @@
    cd C:\Users\cnzen\zhai\repos\ShuyoNote
    pnpm tauri dev 2>&1 | Tee-Object -FilePath _tmp\scratch\u3-retry-<HHMM>.log
 4) 记下 B 的 IPv4（下一步防火墙用）；⛔ 不把 IP 写进对外材料。
+5) ⭐ **2026-11-26 真机补上的前提（原单漏了）**：**B 必须先有新数据可拉** ——
+   两边完全同步、没有新数据时，A 的"拉取"在本地**短路**（日志 `ok fetched=0 cursor=298 max=298`），
+   **不发任何请求** ⇒ 阻断不会产生失败 ⇒ 加速重试阶梯永远不启动（实测空转 20 分钟，零失败）。
+   ⇒ 做法：**先阻断，再让 B 改一页保存**，A 下一轮才会真去拉并超时。
+   ⚠️ 顺带实测：数据面可能走 **UDP/QUIC**（只堵 TCP 8788 时拉取照样成功）；
+      要造"完全不可达"必须按**远端 IP 全协议**封（`-Protocol Any -RemoteAddress <B_IP>`）。
+   ⚠️ 本机防火墙三档默认是**关**的 ⇒ 规则不生效；测试期间需临时开当前档（Public），测完关回去。
+   ⛔ **2026-11-26 实测：即使"先开 Public ＋ 全协议封 .190"，A 仍在阻断期间成功拉取过一次**
+      （`fetched=3 applied=3 since=298 max_seq=314`）⇒ **防火墙封锁没能可靠地让拉取失败**；
+      原因未定位（不是系统代理：`ProxyEnable=0`）。⇒ 下一次试**别的造超时手段**：
+      · **手动地址黑洞**（未验证）：把该对端的手动地址改成不可路由 IP（如 `http://10.255.255.1:8788`）⇒ SYN 超时；
+      · 或 B 侧**退出 app**（得到的是"连接被拒"，按单子原文**不算超时**，只记错误码）。
+      ⚠️ 结论：**U3 的 60s 超时路径至今没有真机读数**，⛔ 不许写成"通过"或"跳过"。
 ```
 
 ### 60s 超时路径（目标 60→120→300→600，4 次后停）

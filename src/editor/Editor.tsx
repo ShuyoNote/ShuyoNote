@@ -512,6 +512,9 @@ function PageCrdtBinding({
   blockIds: { current: Map<string, string> };
 }) {
   const [editor] = useLexicalComposerContext();
+  // ⭐ 2026-12-01（U4 尾巴①）：裁决/外部写之后要**强制重绑**（同 id 也要换内容）。
+  //   `reloadPage` 会自增它 ⇒ 下面的 effect 重跑 ⇒ 用新的落盘内容重新水合。
+  const reloadSeq = useNotes((s) => s.pageReloadSeq ?? 0);
 
   useEffect(() => {
     if (!pageId) return;
@@ -541,6 +544,19 @@ function PageCrdtBinding({
       // ★ §13.3 第 2 条（第 49 轮）：被拒的远端状态**当场留痕**（含对端那一版的投影快照）——
       //   判定"血统相不相关"只有这一侧做得了（要 Yjs），存到哪是平台的事；去重在存储那一层。
       recordLineageConflict: (args) => api.recordLineageConflict(args),
+      // ★ 2026-11-29（U4 缺口）：**CRDT 快捷路径判出的块级冲突**落表 ——
+      //   Yjs 直接合是"后写胜"，会把本地那版静默覆盖（真机 U4-FINAL 实测）；
+      //   这一层负责把"同块双改"交给同一张 `page_conflicts` 表 ⇒ 现有裁决 UI 原样可用。
+      recordBlockConflicts: (id, conflicts) =>
+        api.recordPageConflicts(
+          id,
+          conflicts.map((c) => ({
+            block_id: c.blockId,
+            reason: c.reason,
+            local_json: c.localJson ?? null,
+            remote_json: c.remoteJson ?? null,
+          })),
+        ),
     };
 
     // S9：**claim 端口**。问同步服务"这一页的首条血统归谁"：
@@ -648,10 +664,11 @@ function PageCrdtBinding({
       binding?.dispose();
       binding = null;
     };
-    // ⚠️ 依赖刻意只有 `pageId`：`editor`/`blockIds` 由 composer 与本组件同生命周期持有，
-    //    把它们放进依赖会让每次渲染都重绑（那会反复重建血统）。
+    // ⚠️ 依赖刻意只有 `pageId` 与 `reloadSeq`：`editor`/`blockIds` 由 composer 与本组件同生命周期持有，
+    //    把它们放进依赖会让每次渲染都重绑（那会反复重建血统）；`reloadSeq` 只在
+    //    **显式要求重载**（裁决 / 外部写）时变化 ⇒ 那一次重绑是有意的。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageId]);
+  }, [pageId, reloadSeq]);
 
   return null;
 }

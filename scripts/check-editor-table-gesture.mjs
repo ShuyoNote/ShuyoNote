@@ -137,16 +137,27 @@ try {
   await sleep(3200);
 
   // ── 前置：往正文里放一个真表格（粘贴 HTML ⇒ 走应用自己的粘贴路径 ✓）─────
-  await page.evaluate((html) => {
-    const ed = document.querySelector(".editor-content");
-    if (!ed) return;
-    ed.focus();
-    const dt = new DataTransfer();
-    dt.setData("text/html", html);
-    dt.setData("text/plain", "甲 乙 1 2");
-    ed.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
-  }, TABLE_HTML);
-  await sleep(2000);
+  // ⚠️ 2026-12-01：CI（Linux runner）上出现过 `实测 0 个` 而本地必过 ⇒ 是**编辑器还没就绪就粘贴**的时序
+  //   flake（这条门禁其余判据都值钱，不能因为前置没站稳就红）。加固：等编辑器出现 + 粘贴后校验一次、失败重试一次。
+  await page.waitForSelector(".editor-content", { timeout: 20000 });
+  const pasteTable = async () => {
+    await page.evaluate((html) => {
+      const ed = document.querySelector(".editor-content");
+      if (!ed) return;
+      ed.focus();
+      const dt = new DataTransfer();
+      dt.setData("text/html", html);
+      dt.setData("text/plain", "甲 乙 1 2");
+      ed.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
+    }, TABLE_HTML);
+    await sleep(2000);
+  };
+  await pasteTable();
+  if ((await tableCount()) === 0) {
+    console.log("     ↻ 表格没进来（编辑器可能还没就绪）⇒ 重试一次粘贴");
+    await sleep(1200);
+    await pasteTable();
+  }
 
   const boxes = await cellsBox();
   ok((await tableCount()) === 1, `正文里有一个表格（“该在的东西不在”就是判红：实测 ${await tableCount()} 个）`);
