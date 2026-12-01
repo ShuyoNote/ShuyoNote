@@ -57,3 +57,15 @@
 · `src/lib/mcpFrontendTools.ts`：超限文案改为"会弹确认、允许一次后重试"
 读数：MCP 组 44 条通过｜db 组 50 条通过｜tsc 干净
 ```
+
+## 5. owner 拍板结果与落地（2026-12-01 22:0x）
+
+| 决策 | owner 选择 | 落地 |
+|---|---|---|
+| MCP 新装默认档 | **只读（当前空间）** | `mcp_channel::seed_into`：**只在"从没配置过"时**播种 read 档（`enabled=true`、`allow_write=false`、`granted=default_read_scopes()`）＋ 写令牌（已有令牌不重写）；`lib.rs` 启动时调用，失败只打一行不挡启动。判据：`first_run_seeds_read_level_and_never_touches_existing_config` |
+| S2 换网感知 | **默认开** | `netwatch_enabled_from`：不设＝开；显式 `0/false/off` 才关（kill switch）。判据改为 `env_gate_is_default_on_and_only_explicit_off_closes_it` |
+| F3 扇出节流 | **默认开** | 同上（`fanout_throttle_enabled_from`） |
+| F3 带宽自适应 | **默认开**（同属 F3） | `bw_adapt_enabled_from` 同口径；三处测试同步改 |
+| 北极星埋点 | **只做本机统计、不出网** | 新增 `src/lib/localMetrics.ts`（localStorage）：成功导出 +1、冲突裁决 +1；在「连接体检」底部显示一行「本机统计（不出网）」。判据：4 条（初始 0／+1／未知键不记／坏数据兜底） |
+
+读数：`pnpm verify` 67 条门禁全绿 ｜ tsc 干净 ｜ 相关测试（lan_bw 9／lan_netwatch 9／lan_fanout 5／localMetrics 4／面板 4）全过

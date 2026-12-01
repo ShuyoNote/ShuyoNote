@@ -82,13 +82,15 @@ pub fn force_due(force_at_ms: i64, now_ms: i64, last_announce_ms: i64, min_gap_m
     now_ms.saturating_sub(last_announce_ms) >= min_gap_ms.max(0)
 }
 
-/// 开关解析（纯函数）：只有显式 `1/true/on`（大小写不敏感）才算开；其余一律关。
+/// 开关解析（纯函数）：**默认开**（owner 2026-12-01 拍：实测换网 17 秒恢复，默认关等于白做）；
+/// 显式 `0/false/off` ⇒ **关**（kill switch，出问题一行回滚）。空值按"没设"处理 ⇒ 开。
 ///
-/// 与 `SHUYONOTE_MESH_AUTOSYNC=0` 同一套“只认显式值”的纪律：⛔ 拿不准不打开。
+/// ⚠️ 与 `SHUYONOTE_MESH_AUTOSYNC=0` 的方向**相反**：那条是"默认跑、显式 0 停"，
+/// 这条原来学的是"默认停"，owner 拍板后改成"默认跑"（同一套"显式值优先"的纪律，只是默认侧换了）。
 pub fn netwatch_enabled_from(value: Option<&str>) -> bool {
-    matches!(
+    !matches!(
         value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
-        Some("1") | Some("true") | Some("on")
+        Some("0") | Some("false") | Some("off")
     )
 }
 
@@ -237,19 +239,13 @@ mod tests {
     }
 
     #[test]
-    fn env_gate_only_explicit_on_values_open_it() {
-        for v in [Some("1"), Some("true"), Some("ON"), Some(" on ")] {
-            assert!(netwatch_enabled_from(v), "应打开：{v:?}");
+    fn env_gate_is_default_on_and_only_explicit_off_closes_it() {
+        // ⭐ 2026-12-01（owner 拍）：默认**开**；只有显式 0/false/off 才关（kill switch）。
+        for v in [None, Some(""), Some("1"), Some("true"), Some("ON"), Some("yes")] {
+            assert!(netwatch_enabled_from(v), "应打开（默认开／显式开）：{v:?}");
         }
-        for v in [
-            None,
-            Some("0"),
-            Some("false"),
-            Some("off"),
-            Some("yes"),
-            Some(""),
-        ] {
-            assert!(!netwatch_enabled_from(v), "应关闭：{v:?}");
+        for v in [Some("0"), Some("false"), Some("off"), Some(" OFF ")] {
+            assert!(!netwatch_enabled_from(v), "应关闭（kill switch）：{v:?}");
         }
     }
 

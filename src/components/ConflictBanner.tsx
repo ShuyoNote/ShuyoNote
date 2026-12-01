@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../lib/api";
 import { useNotes } from "../store/notes";
+import { bumpLocalMetric } from "../lib/localMetrics";
 import { conflictSummary } from "../lib/conflictAdvice";
 import { conflictRowAdvice, conflictShapeFromRow } from "../lib/conflictShape";
 import { confirmDialog } from "../store/confirm";
@@ -71,6 +72,7 @@ export function ConflictBanner({ pageId }: { pageId: string }) {
   const decide = async (row: ConflictRow, choice: "local" | "remote") => {
     try {
       await api.resolvePageConflict(row.id, choice);
+      bumpLocalMetric("conflictResolved"); // 本机统计：裁决成功一次（不出网）
       await clearStaleCrdtState();
       toast(t("conflicts.resolved"), "success");
       refresh();

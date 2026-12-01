@@ -84,9 +84,11 @@ pub fn decayed_bytes(bytes: u64) -> u64 {
 
 /// 开关：只认显式 `1/true/on`（默认关）。与 `lan_fanout::fanout_throttle_enabled_from` 同口径。
 pub fn bw_adapt_enabled_from(value: Option<&str>) -> bool {
-    matches!(
+    // ⭐ 2026-12-01（owner 拍 F3 **默认开**）：不设 ⇒ 开；显式 `0/false/off` ⇒ 关（kill switch）。
+    // 依据：本地读数「大包 every 8→8→4→4→4→4→4→2、约 80s 回最低档」，且只减少公告单播、不碰 dirty 轮。
+    !matches!(
         value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
-        Some("1") | Some("true") | Some("on")
+        Some("0") | Some("false") | Some("off")
     )
 }
 
@@ -166,12 +168,13 @@ mod tests {
     }
 
     #[test]
-    fn env_gate_only_explicit_on() {
-        for v in [Some("1"), Some("true"), Some("ON"), Some(" on ")] {
-            assert!(bw_adapt_enabled_from(v), "应开：{v:?}");
+    fn env_gate_is_default_on_and_only_explicit_off_closes_it() {
+        // ⭐ 2026-12-01（owner 拍 F3 默认开）：不设／空串也算开；只有显式 0/false/off 才关。
+        for v in [None, Some(""), Some("1"), Some("true"), Some("ON"), Some(" on ")] {
+            assert!(bw_adapt_enabled_from(v), "应开（默认开／显式开）：{v:?}");
         }
-        for v in [None, Some("0"), Some("false"), Some("off"), Some("")] {
-            assert!(!bw_adapt_enabled_from(v), "应关：{v:?}");
+        for v in [Some("0"), Some("false"), Some("off"), Some(" OFF ")] {
+            assert!(!bw_adapt_enabled_from(v), "应关（kill switch）：{v:?}");
         }
     }
 

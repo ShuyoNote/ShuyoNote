@@ -34,6 +34,7 @@ import { useOverlayScrollLock } from "../hooks/useOverlayScrollLock";
 import { useOverlayLayer } from "../hooks/useOverlayLayer";
 import { inlineMd } from "../lib/inlineMd";
 import { toast } from "../store/toast";
+import { readLocalMetrics } from "../lib/localMetrics";
 
 export interface MeshDiagnoseDialogProps {
   open: boolean;
@@ -300,6 +301,16 @@ export function MeshDiagnoseDialog({
             </section>
           ))}
         </div>
+
+        {/* ⭐ 2026-12-01（本机统计，**不出网**）：两个北极星的本地计数（owner 拍板只做本机） */}
+        {(() => {
+          const m = readLocalMetrics();
+          return (
+            <p className="sync-hint" data-testid="mesh-diagnose-local-metrics" style={{ marginTop: "10px" }}>
+              本机统计（不出网）：成功导出 <b>{m.exportOk}</b> 次 · 冲突已裁决 <b>{m.conflictResolved}</b> 次
+            </p>
+          );
+        })()}
 
         <div className="confirm-actions">
           <button

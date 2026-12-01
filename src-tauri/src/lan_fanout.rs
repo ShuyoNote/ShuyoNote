@@ -17,11 +17,13 @@ pub fn peer_unicast_due(cycle: u64, dirty: bool, every: u64) -> bool {
     cycle % every == 0
 }
 
-/// 开关：只认显式 `1/true/on`（默认关）。
+/// 开关：**默认开**（owner 2026-12-01 拍）；显式 `0/false/off` ⇒ 关（kill switch）。
+///
+/// 口径：节流只在"公告要发给很多台"时改变节奏，单机/两台时几乎无感；出问题一行回滚。
 pub fn fanout_throttle_enabled_from(value: Option<&str>) -> bool {
-    matches!(
+    !matches!(
         value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
-        Some("1") | Some("true") | Some("on")
+        Some("0") | Some("false") | Some("off")
     )
 }
 
@@ -51,12 +53,13 @@ mod tests {
     }
 
     #[test]
-    fn env_gate_only_explicit_on() {
-        for v in [Some("1"), Some("true"), Some("ON"), Some(" on ")] {
-            assert!(fanout_throttle_enabled_from(v), "应开：{v:?}");
+    fn env_gate_is_default_on_and_only_explicit_off_closes_it() {
+        // ⭐ 2026-12-01（owner 拍）：默认**开**；只有显式 0/false/off 才关（kill switch）。
+        for v in [None, Some(""), Some("1"), Some("true"), Some("ON"), Some(" on ")] {
+            assert!(fanout_throttle_enabled_from(v), "应开（默认开／显式开）：{v:?}");
         }
-        for v in [None, Some("0"), Some("false"), Some("off"), Some("")] {
-            assert!(!fanout_throttle_enabled_from(v), "应关：{v:?}");
+        for v in [Some("0"), Some("false"), Some("off"), Some(" OFF ")] {
+            assert!(!fanout_throttle_enabled_from(v), "应关（kill switch）：{v:?}");
         }
     }
 

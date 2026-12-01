@@ -1044,6 +1044,54 @@ pub fn set_write_grant(on: bool) -> Result<McpStatus, String> {
     Ok(status())
 }
 
+/// ⭐ **2026-12-01（owner 拍：新装默认「只读（当前空间）」）**：**首启播种的核心**（可指定目录 ⇒ 判据可跑）。
+///
+/// 三条口径（缺一不可）：
+/// ① **只在"从来没配置过"时播种** —— `config.json` **存在就返回 `false`**（老用户档位一个字不改）；
+/// ② 播种出来的是 **read 档**：`enabled=true`、`allow_write=false`、`granted=default_read_scopes()`
+///    （能看当前空间、不能写、不能跨空间）；
+/// ③ 顺带写令牌（没有令牌通道起不来）；**令牌已存在不重写**（不废掉别的客户端配置）。
+///
+/// ⚠️ 与 `read_file_config()` 的"坏配置回落默认关"**不冲突**：那条管"文件坏了"，这条管"文件不在"。
+/// ⛔ 不改 `FileConfig::default()`（默认值必须保持关，否则坏 JSON 会变成"默认开"）。
+fn seed_into(dir: &std::path::Path) -> Result<bool, String> {
+    let cfg_path = dir.join(CONFIG_FILE);
+    if cfg_path.exists() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败：{e}"))?;
+    let granted = default_read_scopes();
+    let cfg = FileConfig {
+        enabled: true,
+        granted: granted.clone(),
+        allow_write: false,
+    };
+    let text = serde_json::to_string_pretty(&cfg).map_err(|e| format!("序列化失败：{e}"))?;
+    std::fs::write(&cfg_path, text).map_err(|e| format!("写配置失败：{e}"))?;
+    let token_path = dir.join(TOKEN_FILE_NAME);
+    if !token_path.exists() {
+        let token = crate::crypto::random_32()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let body = format!("{token}\n{}\n", granted.join(","));
+        std::fs::write(&token_path, body).map_err(|e| format!("写令牌失败：{e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&token_path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    eprintln!("[mcp] 首次安装：已按「只读（当前空间）」播种配置（面板里可改档或关掉）");
+    Ok(true)
+}
+
+/// 生产入口：播种到真实的 MCP 目录（启动时调；失败只打一行，⛔ 不挡启动）。
+pub fn ensure_first_run_config() -> Result<(), String> {
+    let dir = mcp_dir().ok_or_else(|| "拿不到应用数据目录".to_string())?;
+    seed_into(&dir).map(|_| ())
+}
+
 /// 生成并写入新令牌：第 1 行＝令牌 ✓、第 2 行＝逗号分隔授权 ✓（与 `parse_token_file` 同格式 ✓）。
 ///
 /// ⚠️ 随机数走 `crypto::random_32()`（**唯一随机入口** ✓，与 `random_salt`/钥匙袋同一条纪律 ✓）。
@@ -1880,6 +1928,31 @@ pub fn mcp_set_level(level: McpLevel) -> Result<McpStatus, String> {
 #[cfg(test)]
 mod bridge_path_tests {
     use super::*;
+
+    /// ⭐ 2026-12-01（owner 拍「新装默认只读」）：首启播种的三条口径 ---- 只在"没配过"时写、写的是 read 档、
+    /// 不动已有令牌（⛔ 不许把别的客户端配置废掉）。
+    #[test]
+    fn first_run_seeds_read_level_and_never_touches_existing_config() {
+        let tag = format!("{}-{}", std::process::id(), crate::db::now_ms());
+        let dir = std::env::temp_dir().join(format!("shuyonote-mcp-seed-{tag}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        // ① 没配置过 ⇒ 播种 read 档 ＋ 令牌
+        let seeded = seed_into(&dir).expect("播种应成功");
+        assert!(seeded, "首次应真的播种（返回 true）");
+        let cfg: FileConfig = serde_json::from_str(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
+        assert!(cfg.enabled, "新装默认开启（只读档）");
+        assert!(!cfg.allow_write, "⛔ 不许默认给免确认写");
+        assert_eq!(cfg.granted, default_read_scopes(), "granted 必须是 read 档");
+        let tok = std::fs::read_to_string(dir.join("token")).unwrap();
+        assert!(tok.lines().next().is_some_and(|l| l.len() >= 32), "令牌要真的写进去");
+        // ② 已存在 ⇒ 再跑一次**什么都不改**（老用户档位不动）
+        let seeded2 = seed_into(&dir).expect("第二次也要成功");
+        assert!(!seeded2, "已有配置时不许再播种");
+        let cfg2: FileConfig = serde_json::from_str(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
+        assert_eq!(cfg2.enabled, cfg.enabled);
+        assert_eq!(cfg2.granted, cfg.granted);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// ⭐ 2026-10-18（owner：「让程序自动填好 args」）：桥路径的解析必须**真的找到文件**才认
     /// —— ① 从 exe 目录往上有仓库 ⇒ 用仓库里那条；② 没有仓库才退打包资源目录；
