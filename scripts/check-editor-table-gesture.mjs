@@ -137,8 +137,10 @@ try {
   await sleep(3200);
 
   // ── 前置：往正文里放一个真表格（粘贴 HTML ⇒ 走应用自己的粘贴路径 ✓）─────
-  // ⚠️ 2026-12-01：CI（Linux runner）上出现过 `实测 0 个` 而本地必过 ⇒ 是**编辑器还没就绪就粘贴**的时序
-  //   flake（这条门禁其余判据都值钱，不能因为前置没站稳就红）。加固：等编辑器出现 + 粘贴后校验一次、失败重试一次。
+  // ⚠️ 2026-12-01：CI（Linux runner）上**稳定**复现 `实测 0 个`，而本机（同 dist-web 产物）必过
+  //   ⇒ 是"编辑器还没就绪就把 paste 丢进去"的时序问题（重试一次不够：CI 上第一次粘完
+  //   编辑器可能还在水合，第二次也落空）。加固成**轮询直到表格出现**（最多 ~20s）：
+  //   ⛔ 判据本身一个字没改（仍是"必须恰好 1 个表 + 至少 2 个可拖选单元格 + 拖选不报 #335"）。
   await page.waitForSelector(".editor-content", { timeout: 20000 });
   const pasteTable = async () => {
     await page.evaluate((html) => {
@@ -150,14 +152,15 @@ try {
       dt.setData("text/plain", "甲 乙 1 2");
       ed.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
     }, TABLE_HTML);
-    await sleep(2000);
   };
-  await pasteTable();
-  if ((await tableCount()) === 0) {
-    console.log("     ↻ 表格没进来（编辑器可能还没就绪）⇒ 重试一次粘贴");
-    await sleep(1200);
+  let pasteTries = 0;
+  for (; pasteTries < 12; pasteTries += 1) {
     await pasteTable();
+    await sleep(700);
+    if ((await tableCount()) > 0) break;
   }
+  if (pasteTries > 0) console.log(`     （前置）第 ${pasteTries + 1} 次粘贴后表格才进来`);
+  await sleep(800); // 让粘贴带来的状态落定，再做几何测量
 
   const boxes = await cellsBox();
   ok((await tableCount()) === 1, `正文里有一个表格（“该在的东西不在”就是判红：实测 ${await tableCount()} 个）`);
