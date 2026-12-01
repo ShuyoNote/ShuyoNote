@@ -118,6 +118,22 @@ ShuyoNote 内置一个**本机 MCP 通道**：外部 AI 客户端（支持 MCP �
 | `pages_get` 的页不存在（或目标页不在**当前空间/给定 `spaceId`** 的空间里） | 回**结构化 `not_found`**（点名页 id 与空间），**不再返回 `null`** —— 所以"页不存在"和"页是空的"从此可分辨 |
 | `pages_search` 的命中数超过 `limit` | 信封里带 **`truncated: true`**（与 `changes_since` 同一口径）⇒ `matched` 是**本次返回条数**，不是命中总数；`truncated` 为 true 时请放宽 `limit` 或换更短的词 |
 
+### 5.2 两层命名对照（**排障/自建桥时最容易踩**）
+
+```text
+本仓有"两层"：agent 看**工具面**（MCP），桥用**能力面**（App 的 POST /call）。
+两层的名字与参数形状**都不同** —— 直接照工具名拼 /call 请求一定 404/403。
+
+| 层 | 谁用 | 名字形态 | 请求体形状 | 例子 |
+|---|---|---|---|---|
+| 工具面（MCP） | 外部 AI/客户端 | `<域>_<动作>`（snake_case） | `{"name": "...", "arguments": {...}}`（MCP `tools/call`） | `pages_list` |
+| 能力面（App） | 桥（`shuyonote-mcp.exe` / `index.mjs`）与排障 | `<域>.<动作>`（点号） | `POST /call`，`{"method": "...", "args": {...}}` | `pages.list` |
+
+⇒ 排障时：**工具名换成能力 id** 才能直调 `/call`（`pages_list` → `pages.list`；`pages_import_markdown` → `pages.import_markdown`）。
+⇒ 旧名兼容：`pages_importMarkdown`（1.0.0 的驼峰名）**仍列在工具面**但描述已标 `deprecated`，
+   `tools/call` 仍接受它；新代码请用 `pages_import_markdown`（能力面 `pages.import_markdown`）。
+```
+
 ## 6. 常见问题
 
 | 现象 | 原因 / 处理 |
