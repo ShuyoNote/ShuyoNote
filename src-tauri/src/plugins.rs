@@ -5565,7 +5565,9 @@ fn cap_db_rows(
             .into_iter()
             .map(|r| {
                 serde_json::json!({
+                    // ⭐ 2026-12-01（运营反馈"数据库行 id 读写不一致"）：写面要的是 `rowId`，读面给的是 `id`
                     "id": r.page_id,
+                    "rowId": r.page_id, // 同一个值：读面两名字都给，Agent 不必改名
                     "values": r.values,
                 })
             })

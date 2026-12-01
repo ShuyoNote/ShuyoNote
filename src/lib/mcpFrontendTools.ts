@@ -82,10 +82,10 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
  */
 export function bridgeLimitError(fileCount: number, byteLength: number): string | null {
   if (byteLength > MAX_BRIDGE_FILE_BYTES) {
-    return `needs_confirm: 导出 ${byteLength} 字节，超过 10MB 上限 —— 本批未接用户确认 UI，不能静默导出`;
+    return `needs_confirm: 导出 ${byteLength} 字节，超过 10MB 上限 —— **不会静默导出**：应用内会弹一次确认，点「允许一次」后重试同一请求即可`;
   }
   if (fileCount > MAX_BRIDGE_FILES) {
-    return `needs_confirm: 导出包含 ${fileCount} 个文件，超过 20 个上限 —— 本批未接用户确认 UI，不能静默导出`;
+    return `needs_confirm: 导出包含 ${fileCount} 个文件，超过 20 个上限 —— **不会静默导出**：应用内会弹一次确认，点「允许一次」后重试同一请求即可`;
   }
   return null;
 }
