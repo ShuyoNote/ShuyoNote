@@ -17,6 +17,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { LanStatus, MeshRoundReport, MeshWatermarks, NearbyPeer } from "./platform/commands";
+import { clusterDiagnose, type DiagnoseItem } from "./meshDiagnose";
 import {
   LEVEL_LABEL,
   diagnoseMesh,
@@ -633,5 +634,52 @@ describe("体检纯函数 · §13.6 O1 同步图（只进复制诊断包）", ()
     expect(dialog, "⛔ 对话框里另算了一份图 ⇒ 会出现两份真相源").not.toContain("meshSyncGraph(");
     expect(dialog).toContain("diagnoseMesh(status, round, { watermarks, history })");
     expect(dialog).toContain("meshDiagnosticText(diag)");
+  });
+});
+
+describe("⭐ 2026-12-01 面板去噪：同标题合并成簇", () => {
+  const item = (key: string, title: string, level: DiagnoseItem["level"], subject?: string, next = "点「立即同步」"): DiagnoseItem => ({
+    key,
+    title,
+    level,
+    subject,
+    reason: `${subject ?? ""}${key} 的原因`,
+    next,
+  });
+
+  it("同标题合并成一簇，顺序按首次出现", () => {
+    const cs = clusterDiagnose([
+      item("a", "这一台还没有成功记录", "unknown", "对端 2"),
+      item("b", "这一台还没有成功记录", "unknown", "对端 3"),
+      item("c", "局域网发现", "ok"),
+    ]);
+    expect(cs.map((c) => c.title)).toEqual(["这一台还没有成功记录", "局域网发现"]);
+    expect(cs[0].items).toHaveLength(2);
+    // subject 全不同 ⇒ 簇上不给（由成员行各自显示），防止把"对端 2"错当成整簇的名字
+    expect(cs[0].subject).toBeUndefined();
+    expect(cs[2 - 1].items).toHaveLength(1);
+  });
+
+  it("簇的级别取成员里最严重的一档", () => {
+    const cs = clusterDiagnose([
+      item("a", "这一台还没有成功记录", "ok", "对端 2"),
+      item("b", "这一台还没有成功记录", "warn", "对端 3"),
+      item("c", "这一台还没有成功记录", "unknown", "对端 4"),
+    ]);
+    expect(cs).toHaveLength(1);
+    expect(cs[0].level).toBe("warn");
+  });
+
+  it("合并只发生在同标题之间；成员的 next 全相同才在簇上印一次", () => {
+    const same = clusterDiagnose([
+      item("a", "同一件事", "warn", undefined, "做 X"),
+      item("b", "同一件事", "warn", undefined, "做 X"),
+    ]);
+    expect(same[0].next).toBe("做 X");
+    const diff = clusterDiagnose([
+      item("a", "同一件事", "warn", undefined, "做 X"),
+      item("b", "同一件事", "warn", undefined, "做 Y"),
+    ]);
+    expect(diff[0].next).toBeUndefined();
   });
 });

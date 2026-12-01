@@ -24,8 +24,10 @@ import type { LanStatus, MeshRoundReport, MeshWatermarks } from "../lib/platform
 import type { SyncHistoryRow } from "../lib/meshDiagnose";
 import {
   LEVEL_LABEL,
+  clusterDiagnose,
   diagnoseMesh,
   meshDiagnosticText,
+  type DiagnoseCluster,
   type DiagnoseItem,
 } from "../lib/meshDiagnose";
 import { useOverlayScrollLock } from "../hooks/useOverlayScrollLock";
@@ -64,6 +66,59 @@ function statusTone(level: DiagnoseItem["level"]): "ok" | "warn" | "err" {
   return level === "bad" ? "err" : "warn";
 }
 
+/**
+ * ⭐ 2026-12-01（去噪）：一簇同标题的体检项 = **一张卡**。
+ *
+ * 现场（owner 截图）：4 台对端各一张"这一台还没有成功记录"，同一句"下一步"重复 4 遍。
+ * 现在：标题相同时合成一张（标题后带「N 台」），展开后逐台列**差异**（谁、差多少）；
+ * `next` 全相同时只印一次（在簇上），不同时才提示"逐台看"。
+ */
+function ClusterCard({ cluster }: { cluster: DiagnoseCluster }) {
+  const multi = cluster.items.length > 1;
+  return (
+    <details
+      className="sync-row"
+      data-testid={`mesh-diagnose-${cluster.key}`}
+      // 单条且不是"正常"⇒ 默认展开（那是用户打开这个框要找的东西）；多条先折叠，避免一屏同款卡
+      open={!multi && cluster.level !== "ok"}
+    >
+      <summary>
+        <span className={`sync-nearby-dot${dotClass(cluster.level)}`} aria-hidden />
+        <span className="sync-row-label">
+          {cluster.subject ? `${cluster.subject} · ` : ""}
+          {cluster.title}
+          {multi ? `（${cluster.items.length} 台）` : ""}
+        </span>
+        <span className="sync-row-value">{LEVEL_LABEL[cluster.level]}</span>
+        <span className="sync-row-caret" aria-hidden>
+          ›
+        </span>
+      </summary>
+      <div className="sync-row-body">
+        {multi ? (
+          <ul style={{ margin: 0, paddingInlineStart: "18px" }}>
+            {cluster.items.map((it) => (
+              <li key={it.key} data-testid={`mesh-diagnose-item-${it.key}`}>
+                {it.subject ? <span className="sync-hint">{it.subject}：</span> : null}
+                {/* 原因可能含后端原文（行内 Markdown）⇒ 过 `inlineMd`，否则屏上出现星号 */}
+                <span className={`sync-status is-${statusTone(it.level)}`}>{inlineMd(it.reason)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={`sync-status is-${statusTone(cluster.level)}`}>
+            {inlineMd(cluster.items[0].reason)}
+          </p>
+        )}
+        {cluster.next ? <p className="sync-hint">下一步：{cluster.next}</p> : null}
+        {!cluster.next && multi ? (
+          <p className="sync-hint">每台的下一步不一样，展开逐台看（上面的行）。</p>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 export function MeshDiagnoseDialog({
   open,
   status,
@@ -76,11 +131,34 @@ export function MeshDiagnoseDialog({
   useOverlayScrollLock(open);
   useOverlayLayer("mesh-diagnose", open, onClose);
   const [busy, setBusy] = useState(false);
+  // ⭐ 2026-12-01（去噪）：计数 chips 的筛选（点一下只看那一档；再点回到全部）
+  const [filter, setFilter] = useState<"all" | "warn" | "unknown" | "ok">("all");
   // 纯函数只在读数变化时重算（默认时间可能变，但用户看的是内容；at 只进诊断包）。
   const diag = useMemo(
     () => diagnoseMesh(status, round, { watermarks, history }),
     [status, round, watermarks, history],
   );
+
+  // 合并同标题 ⇒ 三组（需要你动手 / 待观察 / 正常）；筛选只影响"看哪一档"，**不影响判定**。
+  const clusters = useMemo(() => clusterDiagnose(diag.items), [diag.items]);
+  const sections = useMemo(() => {
+    const keep = (c: DiagnoseCluster) =>
+      filter === "all"
+        ? true
+        : filter === "warn"
+          ? c.level === "warn" || c.level === "bad"
+          : c.level === filter;
+    const kept = clusters.filter(keep);
+    return [
+      {
+        key: "warn" as const,
+        label: "需要你动手",
+        clusters: kept.filter((c) => c.level === "warn" || c.level === "bad"),
+      },
+      { key: "unknown" as const, label: "待观察", clusters: kept.filter((c) => c.level === "unknown") },
+      { key: "ok" as const, label: "正常", clusters: kept.filter((c) => c.level === "ok") },
+    ].filter((s) => s.clusters.length > 0);
+  }, [clusters, filter]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,39 +217,55 @@ export function MeshDiagnoseDialog({
         <div className={`sync-status is-${statusTone(diag.overall)}`} data-testid="mesh-diagnose-headline">
           {diag.headline}
         </div>
-        <div className="sync-hint" data-testid="mesh-diagnose-counts">
-          好 {diag.counts.ok} · 注意 {diag.counts.warn} · 问题 {diag.counts.bad} · 未读到{" "}
-          {diag.counts.unknown}
+        {/* ⭐ 2026-12-01：计数做成**可点筛选**（点一下就只看那一档；再点一次回到全部）。
+            ⛔ 数字仍来自纯函数（组件不自己数）。 */}
+        <div className="sync-hint" data-testid="mesh-diagnose-counts" style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          {(["all", "warn", "unknown", "ok"] as const).map((k) => {
+            const label =
+              k === "all"
+                ? `全部 ${diag.items.length}`
+                : k === "warn"
+                  ? `需处理 ${diag.counts.warn + diag.counts.bad}`
+                  : k === "unknown"
+                    ? `待观察 ${diag.counts.unknown}`
+                    : `正常 ${diag.counts.ok}`;
+            const on = filter === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                className="sync-mini-btn"
+                data-testid={`mesh-diagnose-filter-${k}`}
+                aria-pressed={on}
+                style={{ opacity: on ? 1 : 0.65, fontWeight: on ? 600 : 400 }}
+                onClick={() => setFilter(on && k !== "all" ? "all" : k)}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" }}>
-          {diag.items.map((it) => (
-            <details
-              className="sync-row"
-              key={it.key}
-              data-testid={`mesh-diagnose-${it.key}`}
-              // 好的项默认收起（不用占屏），其余默认展开（那是用户打开这个框要找的东西）。
-              open={it.level !== "ok"}
-            >
-              <summary>
-                <span className={`sync-nearby-dot${dotClass(it.level)}`} aria-hidden />
-                <span className="sync-row-label">
-                  {it.subject ? `${it.subject} · ` : ""}
-                  {it.title}
-                </span>
-                <span className="sync-row-value">{LEVEL_LABEL[it.level]}</span>
-                <span className="sync-row-caret" aria-hidden>
-                  ›
-                </span>
-              </summary>
-              <div className="sync-row-body">
-                {/* ⭐ 原因可能含**后端原文**（「上一轮网格同步」那一项用的是 `round.note`）——
-                    它按行内 Markdown 写（`**本轮…**`）⇒ 必须在这里过 `inlineMd`，否则屏上会出现星号。
-                    ⚠️ 自己写的那些原因不含成对 `**` ⇒ 原样返回，一个字都不会变。 */}
-                <p className={`sync-status is-${statusTone(it.level)}`}>{inlineMd(it.reason)}</p>
-                <p className="sync-hint">下一步：{it.next}</p>
+        {/* ⭐ 2026-12-01（去噪）：**同标题合并 ＋ 按"要不要动手"分三组**。
+            原先 4 台对端各一张同款卡、同一句"下一步"重复 4 遍 ⇒ 一屏看不出该干什么。 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" }}>
+          {sections.map((sec) => (
+            <section key={sec.key} data-testid={`mesh-diagnose-section-${sec.key}`}>
+              <div className="sync-hint" style={{ fontWeight: 600, marginBottom: "4px" }}>
+                {sec.label}（{sec.clusters.length}）
               </div>
-            </details>
+              {/* 「正常」整组默认收起：用户打开这个框是为了找"哪里不对" */}
+              <details open={sec.key !== "ok"} data-testid={`mesh-diagnose-group-${sec.key}`}>
+                <summary className="sync-hint" style={{ cursor: "pointer" }}>
+                  {sec.key === "ok" ? "展开/收起（都不需要处理）" : "展开/收起"}
+                </summary>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "6px" }}>
+                  {sec.clusters.map((c) => (
+                    <ClusterCard key={c.key} cluster={c} />
+                  ))}
+                </div>
+              </details>
+            </section>
           ))}
         </div>
 
