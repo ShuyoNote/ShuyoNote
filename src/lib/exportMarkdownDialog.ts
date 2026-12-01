@@ -14,6 +14,7 @@
 // ⚠️ 诚实面：不带附件时，正文里的 `attachment://<hash>` 引用**原样留着**（⛔ 不改成一个坏链接 ✗），
 //    返回消息里会报"有 N 个附件引用保留原样" ✓。
 import { api } from "./api";
+import { bumpLocalMetric } from "./localMetrics";
 import { platform } from "./platform";
 import { docJsonOfPage } from "./docContent";
 import { sanitizeName, type MarkdownPageInput } from "./exportMarkdown";
@@ -116,6 +117,8 @@ async function exportAsZip(
     return { msg: bundleTooLargeMessage(result.tooLarge) ?? "导出体积超过上限", kind: "error" };
   }
   await api.writeBinaryFile(path, Array.from(result.bytes));
+  // ⭐ 2026-12-01（本机统计，不出网）：真正写成功才记一次
+  bumpLocalMetric("exportOk");
   const msg = bundleMessage(title, path, result);
   return unreadable
     ? { msg: `${msg}；另有 ${unreadable} 页读不出来已跳过`, kind: "success" }
@@ -152,6 +155,7 @@ async function exportAsMarkdown(
     });
     if (!path) return { msg: "已取消导出", kind: "info" };
     await api.writeTextFile(path, only.text);
+    bumpLocalMetric("exportOk"); // 本机统计：成功一次记一次（不出网）
     return { msg: `已导出「${title}」到 ${path}${leftRefs}`, kind: "success" };
   }
 
@@ -163,6 +167,7 @@ async function exportAsMarkdown(
     n += 1;
   }
   const skipped = unreadable ? `；另有 ${unreadable} 页读不出来已跳过` : "";
+  if (n > 0) bumpLocalMetric("exportOk"); // 本机统计：整空间平铺至少写成功一页才记
   return { msg: `已导出 ${n} 个页面（纯 .md 平铺）到「${dir}」${skipped}${leftRefs}`, kind: "success" };
 }
 

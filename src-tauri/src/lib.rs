@@ -891,6 +891,11 @@ pub fn run() {
             if let Some(data) = crate::db::app_data_dir_ref() {
                 crate::mcp_channel::cleanup_user_bridge_dir(&data);
             }
+            // ⭐ 2026-12-01（owner 拍）：**新装默认「只读（当前空间）」** —— 只在"从没配置过"时播种；
+            //   老用户的 config.json 存在 ⇒ 这里什么都不做。失败只打一行（⛔ 不挡启动）。
+            if let Err(e) = crate::mcp_channel::ensure_first_run_config() {
+                eprintln!("[mcp] 首启播种失败（不挡启动）：{e}");
+            }
             #[cfg(not(debug_assertions))]
             {
                 let res = app.path().resource_dir().ok();
