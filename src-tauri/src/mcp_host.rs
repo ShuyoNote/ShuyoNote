@@ -238,6 +238,15 @@ pub(crate) fn handle_external_call_with(
         // ⚠️ 关着免确认 ⇒ `awaiting_confirm: true`；开着 ⇒ 前端会直接落库（也不弹框 ✓）
         obj.insert("awaiting_confirm".into(), serde_json::Value::Bool(!auto));
         obj.insert("auto_apply".into(), serde_json::Value::Bool(auto));
+        // ⭐ 2026-12-01（运营反馈"pages_create 不回 pageId"）：新建类写要到**落库之后**才有 pageId，
+        //   这一层给不出同步答案；如实指路 —— 落库后用 drafts_status 取 `resultId`（就是新页面 id）。
+        obj.insert(
+            "drafts_status_hint".into(),
+            serde_json::Value::String(
+                "落库后用 drafts_status(draftId) 取 state 与 resultId —— resultId 就是新页面/文件夹的 id（本响应不代表已写入）"
+                    .to_string(),
+            ),
+        );
         if auto {
             // ⭐ 2026-11-07（WorkBuddy 评估：同一条响应里两套话）：能力层对覆盖式写会回
             //   `applied:false` ＋ note「草稿已生成，用户确认后才落库」；而免确认档这里是**直接交给
