@@ -1650,6 +1650,9 @@ pub fn run() {
                             match app_handle.get_webview_window(&label) {
                                 Some(w) => {
                                     let _ = w.hide();
+                                    // ⭐ 2026-12-01：窗口不可见 ⇒ 外部 agent 的写回执要说清
+                                    //   "确认框要等你把窗口调出来"（本仓关窗＝隐藏，前端仍在）。
+                                    crate::frontend_tool::mark_window_visible(false);
                                     log_lifecycle(
                                         "window_close_requested",
                                         &format!("label={label}; 已隐藏（托盘常驻），进程继续"),
@@ -1676,6 +1679,10 @@ pub fn run() {
                 }
                 tauri::WindowEvent::Destroyed => {
                     log_lifecycle("window_destroyed", &format!("label={label}"));
+                }
+                // ⭐ 2026-12-01：窗口重新可见（点托盘/切回）⇒ 确认框又能被看到，位子复位。
+                tauri::WindowEvent::Focused(true) => {
+                    crate::frontend_tool::mark_window_visible(true);
                 }
                 _ => {}
             },

@@ -228,6 +228,23 @@ pub(crate) fn handle_external_call_with(
                 ),
             );
         }
+        // ⭐ **2026-12-01（MCP 规划：关窗回执）**：本仓「关窗」＝隐藏到托盘（进程与前端都还在），
+        //   用户看不到确认框 ⇒ agent 不能把 `drafted:true` 读成"马上落库"。
+        //   只在**窗口不可见**时补两个字段；`note` 已有更具体的（delivered:false）就不覆盖。
+        if !crate::frontend_tool::is_window_visible() {
+            obj.insert("window_visible".into(), serde_json::Value::Bool(false));
+            // 能力层常常已经写了一句「草稿已生成，用户确认后才落库」——那句**没说窗口是隐藏的**
+            // ⇒ 有就追加、没有就新建（⛔ 不要覆盖掉已有更具体的话，比如 delivered:false 那条）。
+            const HIDDEN: &str =
+                "窗口当前不可见（已隐藏到托盘）：确认框要等你把窗口调出来才会看到；在此之前不会落库。";
+            let merged = obj
+                .get("note")
+                .and_then(|n| n.as_str())
+                .filter(|s| !s.contains("窗口不可见"))
+                .map(|s| format!("{s}｜{HIDDEN}"))
+                .unwrap_or_else(|| HIDDEN.to_string());
+            obj.insert("note".into(), serde_json::Value::String(merged));
+        }
     }
     Ok(v.to_string())
 }
@@ -1303,8 +1320,61 @@ mod w3_draft_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `pages.update`（2026-10-17）：MCP 的**整页替换**入口 —— 同样只产出草稿。
-    /// 判据：草稿真的交出去、kind 是 `update_page`、payload 带着**目标页 id**（⛔ 不带=不知道改哪页 ✗）。
+    /// ⭐ **2026-12-01（MCP 规划：关窗回执）**：窗口隐藏（隐藏到托盘）时，写回执必须说清
+    /// 「草稿已入队，但确认框要等你把窗口调出来」—— 不许让 agent 把 `drafted:true` 读成"马上落库"。
+    #[test]
+    fn hidden_window_is_reported_in_the_write_envelope() {
+        let _serial = DRAFT_SINK_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (dir, space) = private_app_data_dir("hidden", "p-hidden-1");
+        set_external_draft_sink(|_, _| {});
+
+        let cap = crate::capabilities_gen::lookup("pages.create").expect("pages.create 必须存在 ✓");
+        let perm = cap
+            .permission
+            .expect("写能力必须有 permission（注册表里写着 ✓）");
+
+        // 窗口隐藏 ⇒ 调一次外部写
+        crate::frontend_tool::mark_window_visible(false);
+        let out = crate::plugins::with_active_space_in_test(&space, &dir, || {
+            handle_external_call(
+                "sdk-hidden-1",
+                &[perm.to_string()],
+                "pages.create",
+                r#"{"title":"隐藏窗口写","content":"x"}"#,
+            )
+        })
+        .expect("外部写请求本身应当成功（它产出的是草稿 ✓）");
+        // 立刻复位（并行测试共用这个位 ⇒ 断言之前就还原，避免影响别人）
+        crate::frontend_tool::mark_window_visible(true);
+
+        assert!(
+            out.contains("\"window_visible\":false"),
+            "窗口隐藏时回执必须带 window_visible:false ✓：{out}"
+        );
+        assert!(
+            out.contains("窗口当前不可见") && out.contains("不会落库"),
+            "必须说清『确认框要等窗口调出来才看到、在此之前不会落库』✓：{out}"
+        );
+        // 窗口可见时**不许**再出现这些字段（避免噪声）
+        let out2 = crate::plugins::with_active_space_in_test(&space, &dir, || {
+            handle_external_call(
+                "sdk-hidden-2",
+                &[perm.to_string()],
+                "pages.create",
+                r#"{"title":"可见窗口写","content":"y"}"#,
+            )
+        })
+        .expect("窗口可见时同样只产草稿");
+        assert!(
+            !out2.contains("window_visible"),
+            "窗口可见时回执不该带 window_visible ✓：{out2}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `pages.update`（2026-10-17）：MCP 的**整页替换**入口 —— 同样只产出草稿。    /// 判据：草稿真的交出去、kind 是 `update_page`、payload 带着**目标页 id**（⛔ 不带=不知道改哪页 ✗）。
     #[test]
     fn pages_update_is_drafted_with_target_page_id() {
         let _serial = DRAFT_SINK_TEST_LOCK

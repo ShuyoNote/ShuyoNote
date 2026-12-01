@@ -111,6 +111,15 @@ pub(crate) fn set_emitter(f: impl Fn(&str, &str) -> Result<(), String> + Send + 
 /// （等满超时 ⇒ `frontend_timeout`）—— 这两种情况给用户的下一步完全不同。
 static READY: AtomicBool = AtomicBool::new(false);
 
+/// ⭐ **2026-12-01（MCP 规划：关窗回执）**：主窗口**当前可见吗**。
+///
+/// 为什么需要：本仓「关窗」是**隐藏**（`prevent_close` ＋ `hide()`，进程与前端都还在）
+/// ⇒ 前端仍能收草稿，但**用户看不到确认框**。外部 agent 拿到 `drafted:true` 会以为"马上落库"，
+/// 实际要等用户把窗口调出来。这一位就是给回执用的：`false` ⇒ 响应里必须说清"窗口不可见"。
+///
+/// 默认 `true`：没有窗口的生命周期事件（测试/无头）按"可见"处理，⛔ 不改既有行为。
+static WINDOW_VISIBLE: AtomicBool = AtomicBool::new(true);
+
 /// 前端挂载时调用（幂等）：此后同进程内都算"前端在"。
 pub(crate) fn mark_ready() {
     READY.store(true, Ordering::SeqCst);
@@ -118,6 +127,16 @@ pub(crate) fn mark_ready() {
 
 pub(crate) fn is_ready() -> bool {
     READY.load(Ordering::SeqCst)
+}
+
+/// 窗口显示/隐藏时调用（`true`＝用户能看到确认框）。
+pub(crate) fn mark_window_visible(visible: bool) {
+    WINDOW_VISIBLE.store(visible, Ordering::SeqCst);
+}
+
+/// 用户此刻能不能看到界面（隐藏到托盘 ⇒ `false`）。
+pub(crate) fn is_window_visible() -> bool {
+    WINDOW_VISIBLE.load(Ordering::SeqCst)
 }
 
 /// 调一次前端工具：发事件 → 等应答（带超时）。
