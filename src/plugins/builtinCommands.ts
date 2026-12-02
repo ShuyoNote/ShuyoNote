@@ -10,6 +10,13 @@ import { useRightPanel } from "../store/rightPanel";
 import { useActivity } from "../store/activity";
 import { useEditorStore } from "../store/editor";
 import { openGuide, guideText } from "../lib/guide";
+import { buildContentDraft } from "../lib/contentDraft";
+import {
+  readCurrentPageId,
+  readCurrentPageTitle,
+  readSelectedDraftBlocks,
+} from "../lib/contentDraftFromEditor";
+import { useContentDraft } from "../store/contentDraft";
 import { buildHelpSite } from "../lib/helpSite";
 import { buildWikiExport, type WikiPageInput } from "../lib/wikiExport";
 import { usePdfReader } from "../store/pdfReader";
@@ -74,6 +81,35 @@ export function getBuiltinCommands(): BuiltinCommand[] {
 }
 
 // ---- 内置命令组 ----
+
+registerCommandGroup({
+  id: "draft",
+  name: "内容草稿",
+  commands: [
+    {
+      // ⭐ 2026-12-02（运营 C 项「知识 → 内容草稿」的半步，owner 拍「模板版」）：
+      //   选中若干块 ⇒ 生成"标题 ＋ 三条要点（每条带 `b:<块id>` 回链）＋ 口播稿" ⇒ 预览/复制/存 .md。
+      //   ⛔ 不调模型、不写回笔记本体；视频/配音留在 MCP 外部（用户自己的工具调）。
+      id: "draft.from-selection",
+      title: "把选中的块整理成草稿",
+      description: "多选模式里选中几块 ⇒ 生成「标题＋三条要点＋口播稿」，每条要点带回链（可复制/存 .md）",
+      run: async () => {
+        const blocks = readSelectedDraftBlocks();
+        if (blocks.length === 0) {
+          return "还没选中块：先按工具条上的「多选模式」，点选 2–5 块，再执行这一条";
+        }
+        const draft = buildContentDraft({
+          pageTitle: readCurrentPageTitle(),
+          pageId: readCurrentPageId(),
+          blocks,
+          maxPoints: 3,
+        });
+        useContentDraft.getState().show(draft);
+        return `已生成草稿：${draft.points.length} 条要点（选中 ${blocks.length} 块）`;
+      },
+    },
+  ],
+});
 
 registerCommandGroup({
   id: "stats",
