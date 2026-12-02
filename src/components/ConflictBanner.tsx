@@ -19,6 +19,9 @@ import { api } from "../lib/api";
 import { useNotes } from "../store/notes";
 import { bumpLocalMetric } from "../lib/localMetrics";
 import { conflictSummary } from "../lib/conflictAdvice";
+import { conflictWhyLine } from "../lib/conflictWhy";
+import { spaceAutoMergeEnabledFor } from "../lib/crdt/a1Gate";
+import { useSpaceStore } from "../store/space";
 import { conflictRowAdvice, conflictShapeFromRow } from "../lib/conflictShape";
 import { confirmDialog } from "../store/confirm";
 import { useEditorStore } from "../store/editor";
@@ -32,6 +35,9 @@ export function ConflictBanner({ pageId }: { pageId: string }) {
   const [rows, setRows] = useState<ConflictRow[]>([]);
   const syncing = useSyncStatus((s) => s.syncing);
   const setConflictBlockIds = useEditorStore((s) => s.setConflictBlockIds);
+  // ⭐ 2026-12-02：用户看得到"有冲突"，但看不到**为什么没自动合** —— 首行给一句解释（纯函数给文案）
+  const activeSpaceId = useSpaceStore((st) => st.activeId);
+  const whyLine = conflictWhyLine(activeSpaceId ? spaceAutoMergeEnabledFor(activeSpaceId) : false);
 
   const refresh = useCallback(() => {
     api
@@ -124,6 +130,9 @@ export function ConflictBanner({ pageId }: { pageId: string }) {
       <div className="conflict-banner-head">
         <span className="conflict-banner-title">{t("conflicts.title", { count: rows.length })}</span>
         <span className="conflict-banner-hint">{t("conflicts.hint")}</span>
+      </div>
+      <div className="conflict-banner-hint" data-testid="conflict-why" style={{ marginTop: "2px" }}>
+        {whyLine}
       </div>
       {rows.length > 1 && (
         <div className="conflict-banner-batch" data-testid="conflict-batch">
