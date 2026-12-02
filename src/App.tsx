@@ -52,6 +52,7 @@ import { FilePreviewDialog } from "./components/FilePreviewDialog";
 import { CommunitySaveDialog } from "./components/CommunitySaveDialog";
 // ⭐ 2026-10-18（C 弹窗）：两个导出入口（导出当前页… / 导出本空间…）共用的那个浮层 ✓
 import { MarkdownExportDialog } from "./components/MarkdownExportDialog";
+import { ContentDraftDialog } from "./components/ContentDraftDialog";
 import { PdfReader } from "./components/PdfReader";
 import { FormulaEditorDialog } from "./components/FormulaEditorDialog";
 import { CoverPicker } from "./components/CoverPicker";
@@ -1413,6 +1414,7 @@ function AppShell() {
           {previewWhere === "overlay" && <FilePreviewDialog />}
           <CommunitySaveDialog />
           <MarkdownExportDialog />
+          <ContentDraftDialog />
           <PdfReader />
           <FormulaEditorDialog />
           <Toaster />
