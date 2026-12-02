@@ -55,11 +55,24 @@ mod tests {
     #[test]
     fn env_gate_is_default_on_and_only_explicit_off_closes_it() {
         // ⭐ 2026-12-01（owner 拍）：默认**开**；只有显式 0/false/off 才关（kill switch）。
-        for v in [None, Some(""), Some("1"), Some("true"), Some("ON"), Some(" on ")] {
-            assert!(fanout_throttle_enabled_from(v), "应开（默认开／显式开）：{v:?}");
+        for v in [
+            None,
+            Some(""),
+            Some("1"),
+            Some("true"),
+            Some("ON"),
+            Some(" on "),
+        ] {
+            assert!(
+                fanout_throttle_enabled_from(v),
+                "应开（默认开／显式开）：{v:?}"
+            );
         }
         for v in [Some("0"), Some("false"), Some("off"), Some(" OFF ")] {
-            assert!(!fanout_throttle_enabled_from(v), "应关（kill switch）：{v:?}");
+            assert!(
+                !fanout_throttle_enabled_from(v),
+                "应关（kill switch）：{v:?}"
+            );
         }
     }
 

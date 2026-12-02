@@ -1939,16 +1939,21 @@ mod bridge_path_tests {
         // ① 没配置过 ⇒ 播种 read 档 ＋ 令牌
         let seeded = seed_into(&dir).expect("播种应成功");
         assert!(seeded, "首次应真的播种（返回 true）");
-        let cfg: FileConfig = serde_json::from_str(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
+        let cfg: FileConfig =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
         assert!(cfg.enabled, "新装默认开启（只读档）");
         assert!(!cfg.allow_write, "⛔ 不许默认给免确认写");
         assert_eq!(cfg.granted, default_read_scopes(), "granted 必须是 read 档");
         let tok = std::fs::read_to_string(dir.join("token")).unwrap();
-        assert!(tok.lines().next().is_some_and(|l| l.len() >= 32), "令牌要真的写进去");
+        assert!(
+            tok.lines().next().is_some_and(|l| l.len() >= 32),
+            "令牌要真的写进去"
+        );
         // ② 已存在 ⇒ 再跑一次**什么都不改**（老用户档位不动）
         let seeded2 = seed_into(&dir).expect("第二次也要成功");
         assert!(!seeded2, "已有配置时不许再播种");
-        let cfg2: FileConfig = serde_json::from_str(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
+        let cfg2: FileConfig =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
         assert_eq!(cfg2.enabled, cfg.enabled);
         assert_eq!(cfg2.granted, cfg.granted);
         let _ = std::fs::remove_dir_all(&dir);
