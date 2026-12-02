@@ -2042,6 +2042,22 @@ export interface CommandMap {
     };
   };
   /**
+   * ⭐ 2026-12-02（运营 A 项「本地数据体检」）：**只读**清点本地数据 —— 应用数据目录、各空间库文件与大小。
+   *
+   * 口径：只量文件大小（⛔ 不打开库、不写盘）；拿不到目录 ⇒ `unreadable` 说原因（⛔ 不假装 0 字节）。
+   */
+  data_inventory: {
+    args: undefined;
+    result: {
+      appDataDir: string;
+      spacesDir: string;
+      backupsDir: string;
+      dbs: Array<{ spaceId: string; path: string; bytes: number }>;
+      totalBytes: number;
+      unreadable: string | null;
+    };
+  };
+  /**
    * ⭐ task-20 ②：**立刻备份一次** —— 走既有的 `run_auto_backup_once` ✓（⛔ 不重写备份逻辑 ✗）。
    * `ran: false` ⇒ 没跑（例如加密空间不支持在线备份／数据库 5 秒内没就绪）⇒ `note` 里是原因，**照实显示** ✓。
    */

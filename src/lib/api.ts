@@ -977,7 +977,10 @@ export const api = {
   /** ★ B 方案 · 裁决一处：`merge`（合并这一页）/ `take_remote`（整页采用远端）/ `keep_local`（保留本地）。 */
   resolvePendingRemote: (pageId: string, choice: "merge" | "take_remote" | "keep_local") =>
     invoke("resolve_pending_remote", { pageId, choice }),
-  exportBackup: (destPath: string) =>
+  // ⭐ 2026-12-02（本地数据体检）：只读清点本地库文件（路径/大小）＋ 自动备份读数
+  //   （返回类型由 `CommandMap` 给，⛔ 不在这里重复声明第二份契约）
+  dataInventory: () => invoke("data_inventory"),
+  autoBackupStatus: () => invoke("auto_backup_status"),  exportBackup: (destPath: string) =>
     invoke("export_backup", { destPath }),
   importBackup: (srcPath: string) =>
     invoke("import_backup", { srcPath }),

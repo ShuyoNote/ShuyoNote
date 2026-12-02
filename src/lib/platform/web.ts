@@ -1578,6 +1578,18 @@ export function makeInvoke(store: SqliteStore) {
       // （Web 版的等价入口是面板里那个按钮）。返回空数组＝没有待导入路径，与桌面「队列空」同语义 ✓。
       return [] as T;
     }
+    if (cmd === "data_inventory") {
+      // 数据体检在 Web 上**没有"本地库文件"**这回事（浏览器里是 IndexedDB/OPFS）⇒ 如实回 unreadable
+      // （⛔ 不假装"0 字节"，那会被读成"没有数据"）。
+      return {
+        appDataDir: "",
+        spacesDir: "",
+        backupsDir: "",
+        dbs: [],
+        totalBytes: 0,
+        unreadable: "Web 平台没有本地库文件（数据在浏览器的 IndexedDB/OPFS 里；本页仅桌面版可用）",
+      } as T;
+    }
     if (cmd === "auto_backup_status") {
       // 自动备份是**桌面端机制**（启动时跑一轮 ＋ 每 24h 轮询，见 lib.rs 的调度块）：浏览器里没有
       // "应用数据目录 / backups/" 这回事 ⇒ 如实回一条 `unreadable`（⛔ 不假装"0 份" ✗ ——

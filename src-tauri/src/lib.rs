@@ -1492,6 +1492,7 @@ pub fn run() {
   backup::read_binary_file,
             // ⭐ task-20：自动备份那两条（只读读数 ＋ 立刻备份一次）—— 都只是"把已有能力开口" ✓
             backup::auto_backup_status,
+            backup::data_inventory,
             backup::auto_backup_run_now,
             workspace_io::export_workspace,
         wiki_export::export_wiki,

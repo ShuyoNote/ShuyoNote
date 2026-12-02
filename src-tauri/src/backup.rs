@@ -1298,6 +1298,77 @@ pub struct AutoBackupStatus {
     pub unreadable: Option<String>,
 }
 
+/// ⭐ **2026-12-02（运营 A 项「本地数据体检」）**：**只读**清点一遍本地数据 —— 文件在哪、多大。
+///
+/// 口径（三条）：
+/// ① **只读**：只 `metadata()` 量大小，⛔ 不打开库、不写盘、不建目录；
+/// ② **不猜**：拿不到应用数据目录 ⇒ 回 `unreadable` 并说明原因（⛔ 不假装"0 字节"）；
+/// ③ 只列**空间库文件**（`spaces/<id>.db`）＋ 备份目录；⛔ 不读页面内容、不带设备号/密钥。
+#[derive(serde::Serialize)]
+pub struct DbFileInfo {
+    pub space_id: String,
+    pub path: String,
+    pub bytes: u64,
+}
+
+#[derive(serde::Serialize)]
+pub struct DataInventory {
+    pub app_data_dir: String,
+    pub spaces_dir: String,
+    pub backups_dir: String,
+    pub dbs: Vec<DbFileInfo>,
+    pub total_bytes: u64,
+    pub unreadable: Option<String>,
+}
+
+#[tauri::command]
+pub fn data_inventory() -> DataInventory {
+    let empty = |why: String| DataInventory {
+        app_data_dir: String::new(),
+        spaces_dir: String::new(),
+        backups_dir: String::new(),
+        dbs: Vec::new(),
+        total_bytes: 0,
+        unreadable: Some(why),
+    };
+    let Some(dir) = crate::db::app_data_dir_ref() else {
+        return empty("拿不到应用数据目录（Web 版没有「本地库文件」这回事）".to_string());
+    };
+    let spaces = crate::db::spaces_dir(dir);
+    let backups = dir.join("backups");
+    let mut dbs: Vec<DbFileInfo> = Vec::new();
+    let mut total: u64 = 0;
+    let mut why: Option<String> = None;
+    match std::fs::read_dir(&spaces) {
+        Ok(rd) => {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if !name.ends_with(".db") {
+                    continue;
+                }
+                let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
+                let space_id = name.trim_end_matches(".db").to_string();
+                total = total.saturating_add(bytes);
+                dbs.push(DbFileInfo {
+                    space_id,
+                    path: e.path().to_string_lossy().into_owned(),
+                    bytes,
+                });
+            }
+            dbs.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        }
+        Err(e) => why = Some(format!("读不到空间库目录：{e}")),
+    }
+    DataInventory {
+        app_data_dir: dir.to_string_lossy().into_owned(),
+        spaces_dir: spaces.to_string_lossy().into_owned(),
+        backups_dir: backups.to_string_lossy().into_owned(),
+        dbs,
+        total_bytes: total,
+        unreadable: why,
+    }
+}
+
 /// **立刻看一眼自动备份的读数**（只读 ✓，⛔ 不写盘、不跑备份 ✓）。
 #[tauri::command]
 pub fn auto_backup_status(app: tauri::AppHandle) -> AutoBackupStatus {

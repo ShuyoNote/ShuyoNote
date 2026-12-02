@@ -10,6 +10,7 @@ import { AiSettingsForm } from "./AiSettingsForm";
 import { BackupButton } from "./BackupButton";
 import { SearchIcon } from "./icons";
 import { BackupSettingsPanel } from "./BackupSettingsPanel";
+import { DataHealthDialog } from "./DataHealthDialog";
 import { SpacePackageTransferRows } from "./SpacePackageTransferRows";
 import { StoragePanel } from "./StoragePanel";
 import { usePlugins } from "../store/plugins";
@@ -99,6 +100,9 @@ function DataPane() {
   //       ⛔ 只删界面不删触发的话，用户会**继续被提醒却没法关** ✗。
   //    ⚠️ 老键 `shuyonote:backupReminder` 可能还留在别人的 localStorage 里 ⇒ **已经没人读它** ✓
   //       （不清理也无害 ✓）；`shuyonote:lastBackupAt` 仍由 `BackupButton` 写入 ⇒ 现在**只写不读** ✓。
+  // ⭐ 2026-12-02（数据体检）：只读对话框，挂在「完整备份」段里
+  const [dataHealthOpen, setDataHealthOpen] = useState(false);
+
   return (
     <>
       <section className="set-section">
@@ -117,6 +121,21 @@ function DataPane() {
             `.set-row-text` 挤成 **宽 0** ⇒ 「备份 / 恢复（全库）」与说明**一个字一列** ✗（owner 截图 ✓）。
             ⭐ 这里它是**独立一块**（⛔ 不是那一行的右控件 ✗）⇒ 行＝"左文字＋右按钮"，面板在行下面 ✓。 */}
         <BackupSettingsPanel />
+        <div className="set-row">
+          <div className="set-row-text">
+            <div className="set-row-name">本地数据体检</div>
+            <div className="set-row-sub">
+              看库文件在哪、有多大、上次备份与上次导出；报告可复制带走（只含路径与大小）
+            </div>
+          </div>
+          <button
+            className="set-btn"
+            data-testid="open-data-health"
+            onClick={() => setDataHealthOpen(true)}
+          >
+            打开…
+          </button>
+        </div>
         <p className="set-hint">
           单个空间的导出/导入在「空间」页；这里是整机全库级别的备份。
         </p>
@@ -134,6 +153,8 @@ function DataPane() {
           <StoragePanel label="打开…" />
         </div>
       </section>
+
+      <DataHealthDialog open={dataHealthOpen} onClose={() => setDataHealthOpen(false)} />
     </>
   );
 }

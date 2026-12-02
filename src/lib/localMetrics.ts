@@ -11,10 +11,12 @@ export interface LocalMetrics {
   exportOk: number;
   /** 用户点击并成功裁决过多少次冲突（留本地/用远端都算）。 */
   conflictResolved: number;
+  /** ⭐ 2026-12-02：**上一次成功导出**的时刻（毫秒；从没导出 ⇒ `null`）——「数据体检」用它回答"上次导出"。 */
+  lastExportAt: number | null;
 }
 
 const KEY = "shuyonote:metrics";
-const EMPTY: LocalMetrics = { exportOk: 0, conflictResolved: 0 };
+const EMPTY: LocalMetrics = { exportOk: 0, conflictResolved: 0, lastExportAt: null };
 
 function safeGet(): LocalMetrics {
   try {
@@ -26,6 +28,10 @@ function safeGet(): LocalMetrics {
       conflictResolved: Number.isFinite(parsed.conflictResolved)
         ? Math.max(0, Math.trunc(parsed.conflictResolved as number))
         : 0,
+      lastExportAt:
+        typeof parsed.lastExportAt === "number" && Number.isFinite(parsed.lastExportAt) && parsed.lastExportAt > 0
+          ? Math.trunc(parsed.lastExportAt)
+          : null,
     };
   } catch {
     return { ...EMPTY };
@@ -50,6 +56,8 @@ export function bumpLocalMetric(key: keyof LocalMetrics): void {
   if (key !== "exportOk" && key !== "conflictResolved") return;
   const cur = safeGet();
   cur[key] += 1;
+  // 导出成功时顺手记时刻（⛔ 不用单独一个函数：两个字段必须一起更新才不会对不上）
+  if (key === "exportOk") cur.lastExportAt = Date.now();
   safePut(cur);
 }
 
