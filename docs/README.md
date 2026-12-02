@@ -101,6 +101,10 @@ CHANGELOG.md                     # 版本变更日志
 
 | 文档 | 内容 |
 |---|---|
+| [guide/README.md](guide/README.md) | ⭐ **用户文档（3 篇）**：快速上手 / 数据在哪怎么带走 / 同步排障 —— 站外链接指这里，功能事实源仍是应用内「使用指南」 |
+| [guide/01-快速上手.md](guide/01-快速上手.md) | **新用户 3 步到第一页**（打开 → 写 → 两台设备同步） |
+| [guide/02-数据在哪与怎么带走.md](guide/02-数据在哪与怎么带走.md) | **数据在哪 / 自动备份 / 导出 / 换电脑 / 网页版差异**（＋数据体检自检 30 秒） |
+| [guide/03-同步排障.md](guide/03-同步排障.md) | **连接体检怎么读 / 三种连不上 / 冲突裁决 / A1 开关 / 版本更新** |
 | [architecture.md](architecture.md) | **系统架构**：前端 / 平台 driver（桌面 Tauri + 浏览器 Web）/ Rust 后端 / SQLite & 存储布局 / 同步服务端分层；数据模型、一致性边界与 ADR |
 | [web-sync-boundary.md](web-sync-boundary.md) | **Web 同步能力边界**：Web 版为何不支持多设备同步的四层原因（服务端不挂 CORS / 同步引擎在 Rust / 存储模型不匹配 / 凭证信任边界）、用户可见表现与代码出处、桌面 vs Web 能力对照、若要开启的前置条件与 W1–W4 分阶段路线 |
 | [mcp-external-ai.md](mcp-external-ai.md) | **外部 AI 接入（MCP）配置指南**：五档权限、客户端配置、验证与排错、安全与数据边界、推荐配置 |
