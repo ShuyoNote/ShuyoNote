@@ -4,7 +4,9 @@ import "@excalidraw/excalidraw/index.css";
 import { $getNodeByKey } from "lexical";
 import { useEditorStore } from "../store/editor";
 import { useResolvedTheme } from "../store/theme";
-import { blobStore } from "../lib/platform/blobStore";
+// ⭐ 2026-12-03（owner："绘图块不能同步"）：对端只同步**元数据**、字节不跟着来，
+//   所以读场景要走"本地没有就去取（服务器/对端）"这一条，不能只查 IndexedDB。
+import { readBlobBytesForRender } from "../lib/blobBytesForRender";
 import { toast } from "../store/toast";
 import { $isDrawingNode, type DrawingNode } from "../editor/nodes/DrawingNode";
 
@@ -225,7 +227,7 @@ export function InlineDrawing({ node }: { node: DrawingNode }) {
       let base: SceneSnapshot = { elements: [], appState: { gridModeEnabled: false }, files: {} };
       if (hash) {
         try {
-          const bytes = await blobStore.get(hash);
+          const bytes = await readBlobBytesForRender(hash);
           if (bytes) {
             const parsed = JSON.parse(new TextDecoder().decode(bytes) || "{}");
             const elems = Array.isArray(parsed?.elements) ? parsed.elements : [];
