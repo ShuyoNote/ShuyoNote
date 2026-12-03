@@ -79,3 +79,31 @@ pnpm exec vitest run         # 4305 通过
 pnpm verify                  # 67 条门禁
 pnpm build:web && node scripts/check-editor-table-gesture.mjs   # 真 Chromium 5/5
 ```
+
+## 5. 追加：代码块行号改吃 Lexical 原生 `data-gutter`（2026-12-03 下午）
+
+```text
+起因：问"行号是原生的吗" ⇒ 发现是自研覆盖层；进一步查到上游**有**原生行号数据机制：
+  @lexical/code-core 的 registerCodeGutter 把 "1\n2\n3…" 写进代码元素的 data-gutter，
+  官方注释建议主题用 `content: attr(data-gutter)` 渲染。
+
+但直接换不成立（**真 Chromium 实测**）：
+  · 粘贴代码块后 el.getAttribute("data-gutter") = **null** ⇒ ::before 画不出数字
+  · 原因：registerCodeGutter 只监听内建 `CodeNode`，而本仓代码块是子类（type = `shuyo-code`）
+    ⇒ 与表格那颗 "shuyo-table 收不到监听" 同源
+
+处置（选"打补丁"而不是"把模型 type 改回 code"）：
+  · 新增 `scripts/patch-lexical-code-core.mjs`：把同一个监听也挂到 `shuyo-code` 类上，
+    dev.js（可读插入）＋ prod.js（压缩态整段函数替换）**都打**，锚点断言 + 幂等
+  · postinstall 变成两个脚本串联（table ＋ code-core）
+  · 样式：`src/styles/editor.css` 的 `.editor-codeblock::before { content: attr(data-gutter) }`
+  · 组件：`CodeBlockToolbar` **优先原生**（有 data-gutter ⇒ JS 不再画行号），
+    高亮关掉/属性缺失时仍用 JS 兜底（那时没有 LineBreakNode，原生只有 "1"）
+  · 新门禁 `check-codeblock-gutter`（browser 组，6 断言，含 --self-test）：
+    data-gutter 与真实行数一致 ／ ::before 真的画出每个数字 ／ 行号层不吃点击 ／ 点行号列不选中文字
+  · 读数：门禁 **6/6 通过**；::before 实测 `"1\a 2\a 3"`（Chrome 把换行写成 \a）
+
+为什么不走"改回原生 type code"（曾评估）：`shuyo-code` 是 2026-10 刻意为"同 type 子类"那颗雷
+引入的解法，且**存量数据与 CRDT/Yjs 平面里已有该 type**；改回等于做一次身份层迁移（1–2 天 + 真机），
+而打补丁只要 ~2 小时且零迁移。
+```

@@ -1128,7 +1128,28 @@
   color-scheme: light;
 }
 
-/* 行号列。 */
+/* 行号列 —— 吃 Lexical 原生 data-gutter（2026-12-03）。@lexical/code-core 的 registerCodeGutter
+   维护 1\n2\n3…；我们的代码块是子类 shuyo-code，原生只监听 CodeNode ⇒ 由
+   scripts/patch-lexical-code-core.mjs 把监听也挂到 shuyo-code（dev+prod）。
+   ⛔ pointer-events:none 必须留：这层在 contenteditable 里，不能让点击把光标吸进行号列。 */
+.editor-codeblock::before {
+  content: attr(data-gutter);
+  position: absolute;
+  left: 0;
+  top: var(--space-3);
+  width: 44px;
+  padding-right: var(--space-2);
+  text-align: right;
+  white-space: pre;
+  font-size: 0.85em;
+  line-height: 1.5;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  pointer-events: none;
+  border-right: 1px solid var(--border);
+}
+
 /* 代码块工具条（语言 + 复制），常显于右上角。 */
 .editor-code-lang {
   background: var(--codeblock-bg);

@@ -19,6 +19,8 @@ interface Item {
   lang: string;
   lineHeight: number; /* px, from computed style */
   padTop: number;
+  /** ⭐ 2026-12-03：有没有 Lexical 原生 `data-gutter`（有 ⇒ 行号交给 CSS，JS 不画）。 */
+  nativeGutter: boolean;
 }
 
 // Code-block overlay: line numbers + language/copy toolbar rendered OUTSIDE the
@@ -48,7 +50,21 @@ export function CodeBlockToolbar() {
       const cs = el.ownerDocument.defaultView?.getComputedStyle(el);
       const lineHeight = parseFloat(cs?.lineHeight ?? "0") || 0;
       const padTop = parseFloat(cs?.paddingTop ?? "0") || 12;
-      out.push({ key: `${i}`, el, left: rect.left, top: rect.top, width: rect.width, height: rect.height, lines, lang, lineHeight, padTop });
+      // 原生行号数据：@lexical/code-core 的 registerCodeGutter 写 "1\n2\n3…"
+      const nativeGutter = el.getAttribute("data-gutter") != null;
+      out.push({
+        key: `${i}`,
+        el,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        lines,
+        lang,
+        lineHeight,
+        padTop,
+        nativeGutter,
+      });
     });
     itemsRef.current = out;
     setItems(out);
@@ -104,16 +120,19 @@ export function CodeBlockToolbar() {
             key={it.key}
             style={{ position: "absolute", left: it.left, top: it.top, width: it.width, height: it.height, pointerEvents: "none" }}
           >
-            {/* 行号 */}
-            <div
-              style={{
-                position: "absolute", left: 8, top: it.padTop, width: 28, textAlign: "right",
-                color: "var(--text-faint)", fontSize: "0.85em", lineHeight: `${lh}px`,
-                userSelect: "none", whiteSpace: "pre",
-              }}
-            >
-              {Array.from({ length: it.lines }, (_, i) => i + 1).join("\n")}
-            </div>
+            {/* 行号 —— ⭐ 2026-12-03：**优先用 Lexical 原生 `data-gutter`**（CSS `.editor-codeblock::before`）。
+                有属性（高亮开着时一定有）⇒ 这里什么都不画，避免两列行号。 */}
+            {it.nativeGutter ? null : (
+              <div
+                style={{
+                  position: "absolute", left: 8, top: it.padTop, width: 28, textAlign: "right",
+                  color: "var(--text-faint)", fontSize: "0.85em", lineHeight: `${lh}px`,
+                  userSelect: "none", whiteSpace: "pre", pointerEvents: "none",
+                }}
+              >
+                {Array.from({ length: it.lines }, (_, i) => i + 1).join("\n")}
+              </div>
+            )}
             {/* 工具条 */}
             <div
               style={{
