@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### 变更
+
+- 编辑器内核 **Lexical 0.50 → 0.54**（含 @lexical/* 全家）：Markdown 导出按 0.53 新口径转义（多栏 HTML 表格改用占位符保住）、空文档不再因 setEditorState 抛错而串味；@lexical/table 的 dist 补丁改为 postinstall 脚本化（幂等、锚点断言）
+
 ## [2.1.18] - 2026-12-02
 
 > 本版没有新模块，全是「把已有能力变清楚」：数据在哪、冲突为什么弹、面板能读、草稿能带走

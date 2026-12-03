@@ -1128,7 +1128,9 @@
   color-scheme: light;
 }
 
-/* 行号列。 */
+/* 行号不再用伪元素：2026-12-03 起改为 `CodeBlockToolbar` 里的**真元素**（可点击、点哪行就定位到哪行）；
+   数字来源仍是 Lexical 原生 `data-gutter`（见 scripts/patch-lexical-code-core.mjs）。 */
+
 /* 代码块工具条（语言 + 复制），常显于右上角。 */
 .editor-code-lang {
   background: var(--codeblock-bg);

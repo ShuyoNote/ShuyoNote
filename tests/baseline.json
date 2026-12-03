@@ -97,6 +97,7 @@
       "two-device-sync"
     ],
     "browser": [
+      "check-codeblock-gutter",
       "check-editor-table-gesture",
       "check-panel-layout",
       "check-pdf-reload",
