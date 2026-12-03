@@ -368,6 +368,7 @@ node scripts/test-report.mjs --list                                             
 | [plans/2026-11-22-a1-grayscale-recommendation.md](plans/2026-11-22-a1-grayscale-recommendation.md) | ⭐ **A1 块级合并灰度 —— 建议（草案，待 2026-11-25 拍）**：先纠正「没有合并开关」；G0 实现→G1 自用（3 天）→G2 单空间→G3 默认；回滚不迁数据；明确停止条件与观测指标；11-25 只拍「是否开工/批次」 |
 | [plans/2026-11-22-s2-s1-recovery-acceptance.md](plans/2026-11-22-s2-s1-recovery-acceptance.md) | ⭐ **S2 换网 / S1 唤醒恢复 —— 真机验收操作单（待执行）**：前置（两台设 env 重启）、换网/唤醒步骤、记录格式、停止条件、回滚；目标换网 ≤30s、唤醒 ≤15s；需 owner 双手 |
 | [plans/2026-11-22-sync2-closeout-plan.md](plans/2026-11-22-sync2-closeout-plan.md) | ⭐ **同步 2.0 收口计划（A1 移 2.x，11-26 发 2.0）**：范围（G1–G5 + U3/U4 片4 + 发版/通道）、移出项（A1/S1 心跳/F3 扇出/ACME）、11-22→11-26 排期、发版前检查、风险与回滚 |
+| [plans/2026-12-03-lexical-upgrade-analysis.md](plans/2026-12-03-lexical-upgrade-analysis.md) | ⭐ **Lexical 升级利弊（0.50→0.54）**：硬事实＋收益/代价/风险＋三条路线估时（不动／升 0.53／升 0.54／只补 CJK 标点）＋ 建议与验收清单 |
 | [plans/2026-12-02-2.1.18-ops-publish.md](plans/2026-12-02-2.1.18-ops-publish.md) | ⭐ **2.1.18 运营发布清单（待执行）**：GitCode 7 资产（含 web.zip 与 sha256）/ 通道推到 2.1.18 / 一条命令自检 / 可抄文案 / 缺件说明（Android 暂停） |
 | [plans/2026-12-02-2.1.18-release-material.md](plans/2026-12-02-2.1.18-release-material.md) | ⭐ **2.1.18 发版素材（草稿）**：五条用户能感知（数据体检/连接体检/冲突解释/内容草稿/MCP 收尾）＋ 默认值变更 ＋ 发版清单（含"先等 CI 绿再打 tag"的 2.1.17 教训） |
 | [plans/2026-12-01-ops-suggestions-triage.md](plans/2026-12-01-ops-suggestions-triage.md) | ⭐ **运营建议核对与处置（12-01）**：MCP 三条逐条实测（pageId 指路／超限确认文案／行 id 同值双名）已修；三条主张的接受度与估时；**四项默认值待 owner 拍** |
