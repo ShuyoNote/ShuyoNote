@@ -5273,15 +5273,16 @@ fn draft_state_view(id: &str) -> Result<serde_json::Value, String> {
         .map_err(|_| "internal: 草稿状态表锁坏了".to_string())?;
     let Some(row) = g.get(id.trim()) else {
         return Err(format!(
-            "not_found: 草稿 {} 不存在（保留 24 小时；过期或从未生成）",
+            "not_found: 草稿 {} 不存在或不在本会话（草稿状态按会话隔离；应用重启后请用 changes_since / pages_search 找落库结果）",
             id.trim()
         ));
     };
     // 只回**本人会话**（外部 = external:<session>；插件 = plugin:<id>）
-    // ⭐ 2026-12-03（P3b）：**外部↔外部**也放行 —— 重启后 token 变了、会话 id 也变，
-    //   否则"查草稿状态"这条能力一重启就废（draftId 是不可猜的 UUID，读到也改不了任何东西）。
-    let same_kind_external = row.source.starts_with("external:") && caller.starts_with("external:");
-    if row.source != caller && !same_kind_external {
+    // ⚠️ 2026-12-03：这里**不许**放宽成"外部↔外部"。我为了"重启后还能查"试过一次，
+    //   CI 的 ux1_draft_id_status_and_audit_tail_are_session_scoped 立刻判红 ——
+    //   "别的会话看不到草稿状态"是**安全不变量**（draftId 不是凭证，会话才是）。
+    //   重启（换令牌 ⇒ 换会话）后要拿落库结果，请走 changes_since / pages_search（提示里已写明）。
+    if row.source != caller {
         return Err(format!(
             "not_found: 草稿 {} 不存在（别的会话的草稿不可见）",
             id.trim()
