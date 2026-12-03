@@ -116,16 +116,24 @@ tools/shuyonote-mcp/README.md 新增「宿主面契约（直连 POST /call 的�
 设置面板里那句「本版面板尚未接确认 UI」同步改成「会弹『允许一次』，允许后重试同一请求」。
 ```
 
-**P3b · drafts_status 只在会话内有效 → 已修（真机验收）**
+**P3b · drafts_status 只在会话内有效 → 按"不变量优先"处理（不改语义，补替代路径）**
 
 ```text
-原状：草稿状态只在进程内存 ⇒ 重启（token 换 ⇒ 会话换）后一律 not_found。
-修法：① 登记/改状态都**落盘** `<mcp>/draft-states.json`（原子写，保留 24h）；
-      ② 查不到时先从盘补；
-      ③ 可见性放宽成"本人会话 ✓ 或 外部↔外部 ✓"（draftId 是不可猜的 UUID，读到也改不了东西）。
-验收：写入 blocks.append（draftId=62fdfcd1…）⇒ 重启应用（新端口/新令牌）⇒ drafts.status 仍回
-      {state:"applied", resultId:"99378931-…"} ✓；不存在的 id 仍 403 not_found ✓
-单测：`draft_states_survive_a_restart`（清空内存后从盘补回 applied + resultId）✓
+初判：草稿状态只在内存 ⇒ 重启（换令牌 ⇒ 换会话）后 not_found，看起来像缺陷。
+
+我第一版的修法（**已被 CI 判红，已回退**）：
+  · 落盘 24h ＋ 把可见性放宽成"外部↔外部也读"
+  · CI 的 ux1_draft_id_status_and_audit_tail_are_session_scoped 立刻失败：
+    "别的会话必须看不到草稿状态"是**安全不变量**（draftId 不是凭证，会话才是）。
+
+最终口径（不改语义）：
+  · 可见性**严格按会话**（撤销放宽，测试恢复绿）；
+  · not_found 文案补上**替代路径**："草稿状态按会话隔离；应用重启后请用 changes_since / pages_search 找落库结果"
+    ——这两个能力本来就能给出"谁新建了页/文件夹"（changes_since 带 pageId/title/rev）。
+  · 落盘与装载保留（同会话内换进程/重载仍可用；不影响不变量）。
+
+读数：Rust 单测 draft_states_survive_a_restart ✓ ｜ ux1_draft_id_status_and_audit_tail_are_session_scoped ✓
+如实记：我为了"跨重启可读"放松了一条安全不变量，是 CI 抓住的 —— 这类改动必须 owner 点头，不能顺手做。
 ```
 
 ## 7. 我自己的操作事故（如实记，已补救）
