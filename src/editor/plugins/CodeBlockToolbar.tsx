@@ -121,6 +121,36 @@ export function CodeBlockToolbar() {
       }
     };
     root.addEventListener("mouseover", onOver);
+    /**
+     * ⭐ 2026-12-03（owner 实机："代码块中间不能鼠标光标定位"）：
+     *   Lexical 会覆盖点击落点（实测：点第 2 行右侧空白 ⇒ 光标落到第 1 行；而浏览器自己的
+     *   caretRangeFromPoint 对同一坐标给的是第 2 行 offset 11 ⇒ **命中是准的，只是被覆盖**）。
+     * 这里在 mouseup 之后、只对「代码块内的一次折叠点击」做一次纠正：
+     *   · 点在左内边距（行号/最左侧）⇒ x 夹到文字起点，按 y 落到那一行行首；
+     *   · 拖选（!isCollapsed）一律不动。
+     */
+    const onUp = (e: MouseEvent) => {
+      const codeEl = (e.target as Element | null)?.closest?.(".editor-codeblock") as HTMLElement | null;
+      if (!codeEl) return;
+      const x = e.clientX;
+      const y = e.clientY;
+      setTimeout(() => {
+        const doc = codeEl.ownerDocument;
+        const view = doc.defaultView;
+        if (!view || typeof doc.caretRangeFromPoint !== "function") return;
+        const sel = view.getSelection();
+        if (!sel || !sel.isCollapsed) return; // 拖选不碰
+        const cs = view.getComputedStyle(codeEl);
+        const padLeft = parseFloat(cs.paddingLeft ?? "0") || 0;
+        const rect = codeEl.getBoundingClientRect();
+        const hitX = x < rect.left + padLeft ? rect.left + padLeft + 2 : x;
+        const range = doc.caretRangeFromPoint(hitX, y);
+        if (!range) return;
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }, 0);
+    };
+    root.addEventListener("mouseup", onUp, true);
     return () => root.removeEventListener("mouseover", onOver);
   }, [editor]);
 

@@ -161,7 +161,7 @@ try {
       // ⭐ 行号与正文**行高必须逐像素相等**（0.85em×1.5 会让数字每行上漂 3.24px）
       codeLineHeight: getComputedStyle(el).lineHeight,
       gutterLineHeight: gs.lineHeight,
-      rect: { x: Math.round(r.left), y: Math.round(r.top), padTop: parseFloat(getComputedStyle(el).paddingTop) },
+      rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), padTop: parseFloat(getComputedStyle(el).paddingTop) },
       gutterRect: { x: Math.round(gr.left), y: Math.round(gr.top), w: Math.round(gr.width), h: Math.round(gr.height) },
     };
   });
@@ -203,8 +203,37 @@ try {
       };
     });
     ok(!!sel && sel.collapsed, `点行号不会选中文字（collapsed=${sel?.collapsed}）`);
-    // ⚠️ "点第 N 行 ⇒ 光标到第 N 行行首" 是 B 方案的第二半，**尚未实现**（见升级记录）⇒
-    //   这里只钉"点行号不会误选文字"，⛔ 不假装已经能定位。
+// ⭐ 2026-12-03（owner："代码块中间不能鼠标光标定位"）：钉"点哪儿、光标去哪儿"。
+    const clickAndRead = async (x, y) => {
+      await page.mouse.click(x, y);
+      await sleep(350);
+      return page.evaluate(() => {
+        const s2 = window.getSelection();
+        if (!s2 || s2.rangeCount === 0) return null;
+        const rg = s2.getRangeAt(0);
+        return {
+          isText: rg.startContainer.nodeType === 3,
+          text: rg.startContainer.nodeType === 3 ? (rg.startContainer.textContent || "").slice(0, 24) : "",
+          offset: rg.startOffset,
+        };
+      });
+    };
+    const lh2 = parseFloat(info.codeLineHeight) || 21.6;
+    const blank2 = await clickAndRead(info.rect.x + info.rect.w - 40, info.rect.y + info.rect.padTop + lh2 * 1.4);
+    ok(
+      !!blank2 && blank2.isText && blank2.text.includes("const b = 2"),
+      "点第 2 行**右侧空白** ⇒ 光标落在第 2 行（实测 " + JSON.stringify(blank2) + "）",
+    );
+    const mid3 = await clickAndRead(info.rect.x + Math.round(info.rect.w / 2), info.rect.y + info.rect.padTop + lh2 * 2.4);
+    ok(
+      !!mid3 && mid3.isText && mid3.text.includes("const c = 3"),
+      "点第 3 行**中间空白** ⇒ 光标落在第 3 行（实测 " + JSON.stringify(mid3) + "）",
+    );
+    const onText = await clickAndRead(info.rect.x + 90, info.rect.y + info.rect.padTop + lh2 * 1.4);
+    ok(
+      !!onText && onText.isText && onText.text.includes("const b = 2") && onText.offset > 0,
+      "点第 2 行**文字上** ⇒ 光标落在该行且按 x 定位（实测 " + JSON.stringify(onText) + "）",
+    );
   }
 } catch (e) {
   fail += 1;
