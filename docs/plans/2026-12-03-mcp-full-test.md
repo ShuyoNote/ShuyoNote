@@ -92,15 +92,40 @@
 · drafts_status(draftId) 在**同一会话**内可取 state/resultId；换会话（重启应用）后 not_found（提示文案已说明）。
 ```
 
-## 6. 发现的问题（按严重度）
+## 6. 发现的问题（按严重度）—— **全部已修（2026-12-03 当日）**
+
+**P2 · 大空间导出的确认没接线 → 已修（真机验收）**
 
 ```text
-P2  export_space_markdown 的 needs_confirm 没有接线：宿主如实拒绝（不静默导出，做法对），
-    但外部客户端此时**没有任何补救路径**（宿主文案里自己写着"本批未接用户确认 UI"）⇒ 大空间导不出来。
-    建议：要么把确认接到同一套草稿对话框，要么给 export 一个显式的 `allowLarge:true`（由客户端自担）。
-P3  `/call` 的两个契约点（capabilityId / Content-Length）没有对外文档：桥自己懂，直连的人会踩。
-    建议在 tools/shuyonote-mcp/README 与 capabilities 说明里各写一句。
-P3  drafts_status 的生命周期只有会话内：客户端重启后拿不到 resultId ⇒ 只能靠 pages_search 找回。
+原状：Rust 侧 export_handle_from_reply 对 >10MB 回 needs_confirm，文案还写着「本批未接用户确认 UI」；
+      而导出超限的确认其实**前端早就有**（mcpFrontendTools.ts 的 oversizeConfirm：弹「允许一次」→
+      一次性额度 → 客户端重试同一请求）⇒ 同一个导出被**拦两遍**，第二次调用就撞 Rust 那句陈旧文案。
+修法：Rust 不再拦导出大小（唯一权威＝前端那套确认；与 files.download "Rust 判大小 + 前端弹框"同构）。
+验收（真机 2.1.19 新构建）：整空间导出 15,786,021 字节
+  第 1 次 ⇒ needs_confirm（含 needsConfirm=true / thresholdBytes / 「允许一次」提示）
+  第 2 次 ⇒ **200 + 句柄**（name=SYNC2-TEST-20261109.zip，sha256=1271fbd6…）✓
+```
+
+**P3a · 两个契约点没有对外文档 → 已修**
+
+```text
+tools/shuyonote-mcp/README.md 新增「宿主面契约（直连 POST /call 的人必读）」：
+  · 必须带 Content-Length（chunked ⇒ 400 bad_args）
+  · method 是 capabilityId（pages.list），不是工具名（pages_list）
+  · 请求/响应/错误码表；>10MB 两步确认；句柄一次性 120s；草稿 → resultId 的口径
+设置面板里那句「本版面板尚未接确认 UI」同步改成「会弹『允许一次』，允许后重试同一请求」。
+```
+
+**P3b · drafts_status 只在会话内有效 → 已修（真机验收）**
+
+```text
+原状：草稿状态只在进程内存 ⇒ 重启（token 换 ⇒ 会话换）后一律 not_found。
+修法：① 登记/改状态都**落盘** `<mcp>/draft-states.json`（原子写，保留 24h）；
+      ② 查不到时先从盘补；
+      ③ 可见性放宽成"本人会话 ✓ 或 外部↔外部 ✓"（draftId 是不可猜的 UUID，读到也改不了东西）。
+验收：写入 blocks.append（draftId=62fdfcd1…）⇒ 重启应用（新端口/新令牌）⇒ drafts.status 仍回
+      {state:"applied", resultId:"99378931-…"} ✓；不存在的 id 仍 403 not_found ✓
+单测：`draft_states_survive_a_restart`（清空内存后从盘补回 applied + resultId）✓
 ```
 
 ## 7. 我自己的操作事故（如实记，已补救）

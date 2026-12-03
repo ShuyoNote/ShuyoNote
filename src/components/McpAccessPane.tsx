@@ -974,7 +974,7 @@ export function McpAccessPane() {
       <section className="set-section" id="mcp-sec-boundary">
         <div className="set-section-title mcp-section-title">边界提示</div>
         <p className="set-hint">导出/下载走句柄（blobs_fetch 落盘），不回真名字节。</p>
-        <p className="set-hint">超过 10MB 的下载需要你确认；本版面板尚未接确认 UI。</p>
+        <p className="set-hint">超过 10MB 的下载/导出需要你确认（会弹「允许一次」；允许后让 AI 重试同一请求即可）。</p>
         <p className="set-hint">上传/导入需要你在系统文件选择框里选文件（外部 AI 不能给任意路径）。</p>
         <p className="set-hint">跨空间读要「只读（全部空间）」档；跨空间写要「可写（全部空间）」档。</p>
         <p className="set-hint">

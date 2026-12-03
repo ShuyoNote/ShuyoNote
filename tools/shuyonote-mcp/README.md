@@ -202,3 +202,59 @@ node scripts/check-mcp-bridge-dumb.mjs            # 桥必须"哑"：不碰库�
 
 三条都在 `pnpm verify` 的默认组里 ✓（另见 `docs/TESTING.md` 里那三行）。
 
+## 宿主面契约（直连 `POST /call` 的人必读）
+
+> 桥 `index.mjs` 已经把这些都处理了；这一节给**不用桥、直接打 HTTP**的人。
+> 2026-12-03 真机测出来的两个坑，先看它们能省半小时：
+
+```text
+① 必须带 Content-Length。用 chunked 发送（很多 HTTP 客户端默认如此）⇒ 一律 400 {"ok":false,"error":"bad_args"}。
+② method 是 **capabilityId**（pages.list / blocks.append），不是 MCP 工具名（pages_list）。
+   传工具名 ⇒ 403 {"ok":false,"error":"unknown_capability: 宿主没有名为 pages_list 的能力"}。
+   清单里每条都有 capabilityId 字段：{"method":"__tools_list"} 自己看。
+```
+
+请求：
+
+```http
+POST /call HTTP/1.1
+Origin: http://127.0.0.1:<port>        # 必须恰好是回环（http://127.0.0.1[:port] 或 http://localhost[:port]）
+Host: 127.0.0.1:<port>                 # 同样必须回环
+Authorization: Bearer <token>          # 令牌在 <应用数据>/mcp/token 第 1 行
+Content-Type: application/json
+Content-Length: <字节数>                # ← 不能省
+
+{"method":"pages.list","args":{"limit":5}}
+```
+
+响应与错误码：
+
+```text
+200 {"ok":true,"result":…}              成功（result 是能力自己的形状）
+401 {"ok":false,"error":"bad_token"}     无/错令牌
+403 {"ok":false,"error":"bad_origin"}    Origin 不是回环（⚠️ 不是前缀匹配：127.0.0.1.evil.com 会被拒）
+403 {"ok":false,"error":"bad_host"}      Host 不是回环
+400 {"ok":false,"error":"bad_args: …"}   参数不对 / 没带 Content-Length
+403 {"ok":false,"error":"not_found: …"}  目标不存在
+403 {"ok":false,"error":"needs_confirm: …"}  需要用户确认（见下）
+```
+
+### 超过 10MB 的下载 / 导出：**两步**
+
+```text
+第 1 次：拿到 {"ok":false,"error":"needs_confirm: … needsConfirm=true thresholdBytes=…"}
+        App 同刻会弹「允许一次 / 拒绝」的确认框（用户点允许 ⇒ 记一次性额度，TTL 5 分钟）
+第 2 次：**原样重试同一请求** ⇒ 额度被消费 ⇒ 正常返回句柄
+（额度绑定：调用方会话 ＋ 工具 ＋ 目标；换一个目标要重新确认）
+```
+
+### 句柄与草稿的生命周期
+
+```text
+· 句柄（export.* / files.download 的 handle）：**一次性**、120 秒内有效、绑会话；
+  用 blobs.fetch(handle) 换成本地落盘路径（附 sha256）。
+· 草稿（写操作）：响应里 drafted=true + draftId + summaries(＋awaiting_confirm)；
+  加法式写在"免确认"档会自动落库（auto_apply=true），覆盖式写/删除**永远**要用户点确认。
+· drafts.status(draftId)：查 pending/applied/rejected/expired 与 **resultId**（创建类写落库后才有）。
+  ⚠️ 原来只在内存里（重启就查不到）；2026-12-03 起**落盘保留 24 小时**，重启后仍可查。
+```
