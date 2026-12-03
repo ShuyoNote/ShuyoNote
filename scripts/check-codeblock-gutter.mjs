@@ -259,6 +259,29 @@ try {
       !!onText && onText.isText && onText.text.includes("const b = 2") && onText.offset > 0,
       "点第 2 行**文字上** ⇒ 光标落在该行且按 x 定位（实测 " + JSON.stringify(onText) + "）",
     );
+    // ⭐ 2026-12-03（owner："行号有时会错位"）：**纯布局挤动**（没有 editor.update / 滚动 / 尺寸事件）后
+    //   行号也必须跟上 —— 这正是真实成因：位置变了但没人通知。前提先判：块确实下移了。
+    const beforeShift = await page.evaluate(() => Math.round(document.querySelector(".editor-codeblock").getBoundingClientRect().top));
+    // 实测有效：给 `.editor-content` 加 padding-top（插兄弟节点在本布局里不动；padding 会）
+    await page.evaluate(() => {
+      const ed = document.querySelector(".editor-content");
+      if (ed) ed.style.paddingTop = "80px";
+    });
+    await sleep(700); // 轮询兜底 120ms，给足时间
+    const shifted = await page.evaluate(() => {
+      const el = document.querySelector(".editor-codeblock");
+      const g = document.querySelector('[data-testid="code-gutter"]');
+      if (!el || !g) return null;
+      return { blockY: Math.round(el.getBoundingClientRect().top), gutterY: Math.round(g.getBoundingClientRect().top) };
+    });
+    ok(
+      !!shifted && Math.abs(shifted.blockY - beforeShift) >= 60,
+      "前提成立：代码块真的被挤动了（" + beforeShift + " → " + (shifted?.blockY ?? "?") + "）",
+    );
+    ok(
+      !!shifted && Math.abs(shifted.blockY - shifted.gutterY) < 2,
+      "挤动后行号仍然对齐（实测 " + JSON.stringify(shifted) + "）",
+    );
   }
 } catch (e) {
   fail += 1;

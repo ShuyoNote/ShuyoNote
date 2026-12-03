@@ -71,6 +71,27 @@ export function CodeBlockToolbar() {
         gutter: gutterText,
       });
     });
+    // ⭐ 2026-12-03（owner："行号有时会错位"）：位置变化不一定伴随 update/scroll，
+    //   所以下面还有一个低频轮询兜底；这里先做"没变化就不 setState"的短路，避免白重渲染。
+    const prev = itemsRef.current;
+    const same =
+      prev.length === out.length &&
+      out.every((it, i) => {
+        const p = prev[i];
+        return (
+          p.el === it.el &&
+          p.left === it.left &&
+          p.top === it.top &&
+          p.width === it.width &&
+          p.height === it.height &&
+          p.lines === it.lines &&
+          p.lang === it.lang &&
+          p.gutter === it.gutter &&
+          p.padTop === it.padTop &&
+          p.lineHeight === it.lineHeight
+        );
+      });
+    if (same) return;
     itemsRef.current = out;
     setItems(out);
   };
@@ -78,6 +99,8 @@ export function CodeBlockToolbar() {
   useEffect(() => {
     recompute();
     const unreg = editor.registerUpdateListener(() => recompute());
+    // 120ms 兜底轮询：布局变化（上面插段落 / 属性区展开 / 提示条出现）也能跟上；有变化才重渲染
+    const pollTimer = window.setInterval(() => recompute(), 120);
     const onScroll = () => recompute();
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onScroll);
@@ -100,6 +123,7 @@ export function CodeBlockToolbar() {
     hosts.forEach((h) => ro.observe(h));
     return () => {
       unreg();
+      window.clearInterval(pollTimer);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
       scrollers.forEach((el) => el.removeEventListener("scroll", onScroll));
