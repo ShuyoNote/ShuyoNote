@@ -4,7 +4,7 @@
   "version": "2.1.19",
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/patch-lexical-table.mjs && node scripts/patch-lexical-code-core.mjs",
+    "postinstall": "node scripts/patch-lexical-table.mjs && node scripts/patch-lexical-code-core.mjs && node scripts/patch-lexical-code-prism.mjs",
     "dev": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-tesseract-assets.mjs && vite",
     "dev:web": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-tesseract-assets.mjs && node scripts/write-version-json.mjs && vite --config vite.web.config.ts",
     "dev:desktop": "node scripts/tauri-dev.mjs",

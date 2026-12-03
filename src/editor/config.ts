@@ -126,4 +126,43 @@ export const editorTheme = {
   tableCellHeader: "editor-table-cell-header",
   tableCellSelected: "editor-table-cell-selected",
   tableRow: "editor-table-row",
+  /**
+   * ⭐ 2026-12-03（实测：语言切 javascript 后 prism token 一个类名都没有 ⇒ 代码块一直没颜色）：
+   * Prism tokenizer 把 token 类型放进 `__highlightType`，Lexical 再按**主题**给类名；
+   * 本仓主题一直没有 `codeHighlight` 这一项 ⇒ span 没有类名 ⇒
+   * `src/styles/editor.css` 里那批 `.editor-codeblock .token.*` 一条都命中不了。
+   * 这里把 prism 的类型映射成 `token <type>`，与既有样式表对齐（⛔ 不改 CSS）。
+   */
+  codeHighlight: {
+    "comment": "token comment",
+    "prolog": "token prolog",
+    "doctype": "token doctype",
+    "cdata": "token cdata",
+    "punctuation": "token punctuation",
+    "namespace": "token namespace",
+    "property": "token property",
+    "tag": "token tag",
+    "boolean": "token boolean",
+    "number": "token number",
+    "constant": "token constant",
+    "symbol": "token symbol",
+    "deleted": "token deleted",
+    "selector": "token selector",
+    "attr-name": "token attr-name",
+    "string": "token string",
+    "char": "token char",
+    "builtin": "token builtin",
+    "inserted": "token inserted",
+    "operator": "token operator",
+    "entity": "token entity",
+    "url": "token url",
+    "atrule": "token atrule",
+    "attr-value": "token attr-value",
+    "keyword": "token keyword",
+    "function": "token function",
+    "class-name": "token class-name",
+    "regex": "token regex",
+    "important": "token important",
+    "variable": "token variable",
+  },
 };

@@ -6,7 +6,8 @@ import { $getNodeByKey } from "lexical";
 import { useEditorStore } from "../store/editor";
 import { api } from "../lib/api";
 import { platform } from "../lib/platform";
-import { blobStore } from "../lib/platform/blobStore";
+// ⭐ 2026-12-03（owner："绘图块不能同步"）：与内联视图同一口径 —— 字节不在本机就去取。
+import { readBlobBytesForRender } from "../lib/blobBytesForRender";
 import { toast } from "../store/toast";
 import { inputDialog } from "../store/input";
 import { useNotes } from "../store/notes";
@@ -110,7 +111,7 @@ export default function DrawingEditorModal() {
       let scene: SceneSnapshot = { elements: [], appState: { gridModeEnabled: false }, files: {} };
       if (drawingEdit.hash) {
         try {
-          const bytes = await blobStore.get(drawingEdit.hash);
+          const bytes = await readBlobBytesForRender(drawingEdit.hash);
           if (bytes) {
             const parsed = JSON.parse(new TextDecoder().decode(bytes) || "{}");
             const elems = Array.isArray(parsed?.elements) ? parsed.elements : [];

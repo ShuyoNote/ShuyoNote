@@ -255,6 +255,28 @@ try {
       !!switched && langAfter.lang === "python" && langAfter.value === "python",
       `选 python ⇒ 代码块语言真的变（实测 ${JSON.stringify({ before: langBefore.lang, after: langAfter })}）`,
     );
+    // ⭐ 2026-12-03（实测：代码块**从来没有语法高亮**）：prism 的 transform 是按 type 注册的，
+    //   而本仓代码块是模型类（shuyo-code）⇒ 一直没跑；补丁接上之后还得有主题类名才会上色。
+    await page.evaluate(() => {
+      const sel2 = document.querySelector("select.editor-code-lang");
+      if (!sel2) return;
+      sel2.value = "javascript";
+      sel2.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await sleep(900);
+    const hl = await page.evaluate(() => {
+      const el = document.querySelector(".editor-codeblock");
+      const toks = Array.from(el?.querySelectorAll(".token") ?? []);
+      return {
+        count: toks.length,
+        first: toks[0] ? toks[0].className : null,
+        color: toks[0] ? getComputedStyle(toks[0]).color : null,
+      };
+    });
+    ok(
+      hl.count > 0 && typeof hl.first === "string" && hl.first.includes("token") && hl.color !== "rgb(0, 0, 0)",
+      "切到 javascript ⇒ 语法高亮真的上色（实测 " + JSON.stringify(hl) + "）",
+    );
     ok(
       !!onText && onText.isText && onText.text.includes("const b = 2") && onText.offset > 0,
       "点第 2 行**文字上** ⇒ 光标落在该行且按 x 定位（实测 " + JSON.stringify(onText) + "）",
