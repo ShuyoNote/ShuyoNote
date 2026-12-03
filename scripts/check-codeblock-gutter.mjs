@@ -230,6 +230,31 @@ try {
       "点第 3 行**中间空白** ⇒ 光标落在第 3 行（实测 " + JSON.stringify(mid3) + "）",
     );
     const onText = await clickAndRead(info.rect.x + 90, info.rect.y + info.rect.padTop + lh2 * 1.4);
+    // ⭐ 2026-12-03（owner："代码块不能切换语言"）：钉住语言下拉**真的改得动**。
+    //   历史 bug：onChange 里写死 getType()==="code"，而模型代码块 type 是 shuyo-code ⇒ 永远匹配不上。
+    await page.mouse.move(info.rect.x + 120, info.rect.y + 20);
+    await sleep(400);
+    const langBefore = await page.evaluate(() => ({
+      lang: document.querySelector(".editor-codeblock")?.getAttribute("data-language") ?? null,
+      hasSelect: !!document.querySelector("select.editor-code-lang"),
+    }));
+    const switched = await page.evaluate(() => {
+      const sel = document.querySelector("select.editor-code-lang");
+      if (!sel) return false;
+      sel.value = "python";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    });
+    await sleep(700);
+    const langAfter = await page.evaluate(() => ({
+      lang: document.querySelector(".editor-codeblock")?.getAttribute("data-language") ?? null,
+      value: document.querySelector("select.editor-code-lang")?.value ?? null,
+    }));
+    ok(!!langBefore.hasSelect, `悬停代码块会露出语言下拉（实测 hasSelect=${langBefore.hasSelect}）`);
+    ok(
+      !!switched && langAfter.lang === "python" && langAfter.value === "python",
+      `选 python ⇒ 代码块语言真的变（实测 ${JSON.stringify({ before: langBefore.lang, after: langAfter })}）`,
+    );
     ok(
       !!onText && onText.isText && onText.text.includes("const b = 2") && onText.offset > 0,
       "点第 2 行**文字上** ⇒ 光标落在该行且按 x 定位（实测 " + JSON.stringify(onText) + "）",

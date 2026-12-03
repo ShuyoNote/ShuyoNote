@@ -198,16 +198,19 @@ export function CodeBlockToolbar() {
                 style={{ background: "var(--codeblock-bg)", color: "var(--text-dim)", border: "1px solid var(--border)", fontSize: 11, borderRadius: 4, padding: "2px 4px", outline: "none" }}
                 title="切换语言"
                 onChange={(e) => {
+                  const next = e.target.value;
                   editor.update(() => {
                     const map = (editor.getEditorState() as any)?._nodeMap as Map<string, any> | undefined;
                     if (!map) return;
                     for (const n of map.values()) {
-                      if (n && n.getType && n.getType() === "code") {
-                        const dom = editor.getElementByKey(n.getKey());
-                        if (dom === it.el && typeof n.setLanguage === "function") {
-                          n.setLanguage(e.target.value);
-                          break;
-                        }
+                      if (!n || typeof n.setLanguage !== "function") continue;
+                      // ⚠️ 2026-12-03（owner："代码块不能切换语言"）：**别按 getType 过滤** ——
+                      //   本仓的代码块是模型类（type = `shuyo-code`），写死 "code" 永远匹配不上
+                      //   ⇒ 下拉选了也不生效。这里按 **DOM 身份**匹配，type 无关。
+                      const dom = editor.getElementByKey(n.getKey());
+                      if (dom === it.el) {
+                        n.setLanguage(next);
+                        break;
                       }
                     }
                   });
