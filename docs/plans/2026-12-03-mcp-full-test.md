@@ -174,3 +174,15 @@ tools/shuyonote-mcp/README.md 新增「宿主面契约（直连 POST /call 的�
 · 只读授权档（allow_write=false + 无 write scope）的拒绝路径：本轮实例是**可写档**，
   没有为了测试去改 owner 的配置（改配置属于"动用户设置"，且要重启生效）
 ```
+
+## 11. 顺带观测（不是绿，也不是我们改坏的）
+
+```text
+flake（2026-12-03，main 5ece0b8f 首次 CI）：
+  Rust 测试 job 里 `lan_state::p31_event_round_tests::request_round_now_from_source_records_that_source` 失败一次，
+  同一笔**重跑即过**（其余 1628 条本机/CI 全过；本次改动只碰 plugins.rs 的草稿状态，不涉 LAN 轮次）。
+⇒ 记为**时序型 flake**：不写进基线、不当成通过；下次再红要单独查（LAN 轮次的时间窗断言）。
+
+未验（不算通过，本报告 §9 已列）之外的补充：
+  · 本次合并后 main CI 四个 job 全绿（含重跑之后），Pages 已部署 5ece0b8f。
+```
