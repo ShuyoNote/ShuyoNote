@@ -1,6 +1,6 @@
 # Lexical 0.54 升级实测记录（2026-12-03）
 
-状态：**已实现**（分支 `feat/lexical-054`；全量测试 4305 条通过、67 条门禁全绿、真 Chromium 5/5）
+状态：**已实现并合入 dev**（`0cfdabbc`，2026-12-03；全量测试 4305 条通过、67 条门禁全绿、真 Chromium 5/5；main 待真机手打回归后再合）
 证据：`../../scripts/patch-lexical-table.mjs`（dist 补丁脚本化，postinstall 幂等）｜`2026-12-03-lexical-upgrade-analysis.md`（前置分析）
 
 上位：[升级利弊分析](2026-12-03-lexical-upgrade-analysis.md) ｜ [TESTING](../../docs/TESTING.md) ｜ CHANGELOG `[Unreleased]`
