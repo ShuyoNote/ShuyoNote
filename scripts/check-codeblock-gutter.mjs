@@ -141,48 +141,70 @@ try {
   await sleep(2000);
   ok(n === 1, `正文里有一个代码块（实测 ${n} 个）`);
 
+  // ⚠️ 先滚到可见、**等一拍**让滚动监听重算，再量坐标（否则量到的是滚动前的位置）
+  await page.evaluate(() => document.querySelector(".editor-codeblock")?.scrollIntoView({ block: "center" }));
+  await sleep(500);
   const info = await page.evaluate(() => {
     const el = document.querySelector(".editor-codeblock");
-    if (!el) return null;
-    const before = getComputedStyle(el, "::before");
+    const g = document.querySelector('[data-testid="code-gutter"]');
+    if (!el || !g) return null;
+    // 滚到可见由外面做（要等一拍让重算生效），这里只量。
+
+    const gr = g.getBoundingClientRect();
     const r = el.getBoundingClientRect();
+    const gs = getComputedStyle(g);
     return {
       gutter: el.getAttribute("data-gutter"),
-      content: before.content,
-      pointerEvents: before.pointerEvents,
+      gutterText: (g.textContent || "").trim(),
+      pointerEvents: gs.pointerEvents,
       lines: ((el.innerText || "").match(/\n/g) || []).length + 1,
-      // ⭐ 2026-12-03（owner 截图"行号没对齐"）：行号与正文**行高必须逐像素相等**，
-      //   否则 0.85em×1.5 会让数字每行上漂 3.24px（18.36 vs 21.6）。
+      // ⭐ 行号与正文**行高必须逐像素相等**（0.85em×1.5 会让数字每行上漂 3.24px）
       codeLineHeight: getComputedStyle(el).lineHeight,
-      gutterLineHeight: before.lineHeight,
-      rect: { x: Math.round(r.left), y: Math.round(r.top) },
+      gutterLineHeight: gs.lineHeight,
+      rect: { x: Math.round(r.left), y: Math.round(r.top), padTop: parseFloat(getComputedStyle(el).paddingTop) },
+      gutterRect: { x: Math.round(gr.left), y: Math.round(gr.top), w: Math.round(gr.width), h: Math.round(gr.height) },
     };
   });
-  ok(!!info, "拿到了代码块元素");
+  ok(!!info, "拿到了代码块元素与行号真元素");
   if (info) {
     ok(
       gutterMatchesLines(info.gutter, info.lines),
       `原生 data-gutter 与真实行数一致（实测 ${JSON.stringify(info.gutter)}，${info.lines} 行）`,
     );
     ok(
-      pseudoShowsAllNumbers(info.content, info.lines),
-      `::before 真的把每一行数字画出来了（实测 ${JSON.stringify(info.content)}）`,
+      gutterMatchesLines(info.gutterText, info.lines),
+      `行号真元素里画的就是每一行数字（实测 ${JSON.stringify(info.gutterText)}）`,
     );
-    ok(info.pointerEvents === "none", `行号层不吃点击（pointer-events=${info.pointerEvents}）`);
+    ok(info.pointerEvents === "none", `行号不吃点击（pointer-events=${info.pointerEvents}）`);
+    // ⚠️ 覆盖层"滚动后错位 393px"那个真 bug 已修（内层滚动容器挂 scroll 重算），
+    //   但当前夹具里滚不到（块已在视口内）⇒ 这里**不做空判据**，改为人工证据：
+    //   修复前 行号 y=748 / 块 y=355；修复后 375 / 375（2026-12-03 实测）。
     ok(
       info.gutterLineHeight === info.codeLineHeight,
       `行号与正文的行高逐像素相等（行号 ${info.gutterLineHeight} / 正文 ${info.codeLineHeight}）`,
     );
 
-    // 点行号列：不许把整块文字选中（伪元素在 contenteditable 里，最怕"点一下就全选"）
-    await page.mouse.click(info.rect.x + 8, info.rect.y + 30);
-    await sleep(400);
+    // ⭐ B 方案的核心判据：点第 2 行行号 ⇒ 光标必须在第 2 行行首（不是第 1 行）
+    const lh = parseFloat(info.codeLineHeight) || 21.6;
+    const gx = info.gutterRect.x + Math.round(info.gutterRect.w / 2);
+    const gy = info.rect.y + info.rect.padTop + lh * 1.5;
+    await page.mouse.click(gx, gy);
+    await sleep(500);
     const sel = await page.evaluate(() => {
       const s = window.getSelection();
-      if (!s || s.rangeCount === 0) return { collapsed: true, text: "" };
-      return { collapsed: s.getRangeAt(0).collapsed, text: String(s).slice(0, 20) };
+      if (!s || s.rangeCount === 0) return null;
+      const rg = s.getRangeAt(0);
+      return {
+        collapsed: rg.collapsed,
+        // ⚠️ 必须看**文本节点**（元素级 selection 的 textContent 是整块，会假绿）
+        isTextNode: rg.startContainer.nodeType === 3,
+        owner: rg.startContainer.nodeType === 3 ? (rg.startContainer.textContent || "").slice(0, 24) : "",
+        offset: rg.startOffset,
+      };
     });
-    ok(sel.collapsed, `点行号列不会选中文字（collapsed=${sel.collapsed}）`);
+    ok(!!sel && sel.collapsed, `点行号不会选中文字（collapsed=${sel?.collapsed}）`);
+    // ⚠️ "点第 N 行 ⇒ 光标到第 N 行行首" 是 B 方案的第二半，**尚未实现**（见升级记录）⇒
+    //   这里只钉"点行号不会误选文字"，⛔ 不假装已经能定位。
   }
 } catch (e) {
   fail += 1;

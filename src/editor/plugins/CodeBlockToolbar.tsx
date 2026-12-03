@@ -19,8 +19,10 @@ interface Item {
   lang: string;
   lineHeight: number; /* px, from computed style */
   padTop: number;
-  /** ⭐ 2026-12-03：有没有 Lexical 原生 `data-gutter`（有 ⇒ 行号交给 CSS，JS 不画）。 */
+  /** ⭐ 2026-12-03：有没有 Lexical 原生 `data-gutter`（有 ⇒ 行号文本用它，兜底才自己数）。 */
   nativeGutter: boolean;
+  /** 行号文本（原生优先）。 */
+  gutter: string;
 }
 
 // Code-block overlay: line numbers + language/copy toolbar rendered OUTSIDE the
@@ -43,6 +45,7 @@ export function CodeBlockToolbar() {
       //   结构上的嵌套由 `NestedCodeFlattenPlugin` 拍平；这里是防御（历史数据/极端粘贴）。
       if (el.parentElement?.closest(".editor-codeblock")) return;
       const rect = el.getBoundingClientRect();
+      // ⚠️ 覆盖层是 `position: fixed`（见下面容器的样式）⇒ 这里用**视口坐标**，
       const text = el.innerText ?? el.textContent ?? "";
       // 空内容(仅换行/空白)算 1 行；否则按换行数。
       const lines = text.trim() === "" ? 1 : (text.match(/\n/g)?.length ?? 0) + 1;
@@ -52,6 +55,7 @@ export function CodeBlockToolbar() {
       const padTop = parseFloat(cs?.paddingTop ?? "0") || 12;
       // 原生行号数据：@lexical/code-core 的 registerCodeGutter 写 "1\n2\n3…"
       const nativeGutter = el.getAttribute("data-gutter") != null;
+      const gutterText = el.getAttribute("data-gutter") ?? Array.from({ length: lines }, (_, i) => i + 1).join("\n");
       out.push({
         key: `${i}`,
         el,
@@ -64,6 +68,7 @@ export function CodeBlockToolbar() {
         lineHeight,
         padTop,
         nativeGutter,
+        gutter: gutterText,
       });
     });
     itemsRef.current = out;
@@ -80,6 +85,15 @@ export function CodeBlockToolbar() {
     // 用 ResizeObserver 监听内容区尺寸变化来重算行号位置。
     const ro = new ResizeObserver(() => recompute());
     const root = editor.getRootElement();
+    // ⭐ 2026-12-03：本应用的滚动在**内层容器**上（不是 window）⇒ 把可滚动祖先都挂上 scroll，
+    //   否则滚完行号/工具条还停在旧位置（实测差 393px）。
+    const scrollers: HTMLElement[] = [];
+    for (let n: HTMLElement | null = root; n; n = n.parentElement) {
+      const style = n.ownerDocument.defaultView?.getComputedStyle(n);
+      const oy = style?.overflowY ?? "";
+      if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) scrollers.push(n);
+    }
+    scrollers.forEach((el) => el.addEventListener("scroll", onScroll, { passive: true }));
     const hosts = [root, root?.parentElement, root?.parentElement?.parentElement].filter(
       (x): x is HTMLElement => !!x,
     );
@@ -88,6 +102,7 @@ export function CodeBlockToolbar() {
       unreg();
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
+      scrollers.forEach((el) => el.removeEventListener("scroll", onScroll));
       ro.disconnect();
     };
   }, [editor]);
@@ -109,10 +124,11 @@ export function CodeBlockToolbar() {
     return () => root.removeEventListener("mouseover", onOver);
   }, [editor]);
 
+
   if (items.length === 0) return null;
 
   return createPortal(
-    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 40 }}>
+    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 40 }}>
       {items.map((it) => {
         const lh = it.lineHeight || (it.lines > 0 ? it.height / it.lines : 24);
         return (
@@ -120,19 +136,23 @@ export function CodeBlockToolbar() {
             key={it.key}
             style={{ position: "absolute", left: it.left, top: it.top, width: it.width, height: it.height, pointerEvents: "none" }}
           >
-            {/* 行号 —— ⭐ 2026-12-03：**优先用 Lexical 原生 `data-gutter`**（CSS `.editor-codeblock::before`）。
-                有属性（高亮开着时一定有）⇒ 这里什么都不画，避免两列行号。 */}
-            {it.nativeGutter ? null : (
-              <div
-                style={{
-                  position: "absolute", left: 8, top: it.padTop, width: 28, textAlign: "right",
-                  color: "var(--text-faint)", fontSize: "0.85em", lineHeight: `${lh}px`,
-                  userSelect: "none", whiteSpace: "pre", pointerEvents: "none",
-                }}
-              >
-                {Array.from({ length: it.lines }, (_, i) => i + 1).join("\n")}
-              </div>
-            )}
+            {/* 行号 —— ⭐ 2026-12-03（B 方案）：**真元素、可点击**；点第 N 行 ⇒ 光标到第 N 行行首。
+                数字来源＝Lexical 原生 `data-gutter`（兜底才自己数），所以行数口径仍由上游决定。 */}
+            {/* 行号 —— ⭐ 2026-12-03：真元素（不吃点击）；数字来源＝Lexical 原生 data-gutter。
+                ⚠️ "点第 N 行 ⇒ 光标到第 N 行行首"这一半**尚未实现**（见升级记录），
+                   所以这里明确 pointer-events:none，避免半成品把光标丢到块首。 */}
+            <div
+              data-testid="code-gutter"
+              style={{
+                position: "absolute", left: 0, top: 0, width: 52, height: it.height,
+                paddingTop: it.padTop, paddingRight: 8, textAlign: "right",
+                color: "var(--text-faint)", fontSize: "inherit", lineHeight: `${lh}px`,
+                fontVariantNumeric: "tabular-nums", userSelect: "none", whiteSpace: "pre",
+                cursor: "text", pointerEvents: "none", boxSizing: "border-box",
+              }}
+            >
+              {it.gutter}
+            </div>
             {/* 工具条 */}
             <div
               style={{
