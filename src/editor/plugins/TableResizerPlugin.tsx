@@ -5,9 +5,10 @@ import { $getNodeByKey, $getSelection, $isRangeSelection } from "lexical";
 import {
   $findCellNode,
   $getTableNodeFromLexicalNodeOrThrow,
+  $isTableCellNode,
+  $isTableRowNode,
   type TableCellNode,
   type TableNode,
-  type TableRowNode,
 } from "@lexical/table";
 
 // Column resize handles rendered at every internal column boundary of the
@@ -75,8 +76,9 @@ export function TableResizerPlugin() {
         return;
       }
       const table = $getTableNodeFromLexicalNodeOrThrow(cell);
-      const firstRow = table.getFirstChild<TableRowNode>();
-      const cells = firstRow?.getChildren<TableCellNode>() ?? [];
+      const firstRow = table.getFirstChild();
+      // 0.53 起泛型参数移除 ⇒ 用守卫收窄（行为不变）
+      const cells = $isTableRowNode(firstRow) ? firstRow.getChildren().filter($isTableCellNode) : [];
       const next: Handle[] = [];
       for (let i = 0; i < cells.length - 1; i++) {
         const dom = editor.getElementByKey(cells[i].getKey());
@@ -109,9 +111,10 @@ export function TableResizerPlugin() {
       const cell = $findCellNode(selection.anchor.getNode());
       if (!cell) return;
       const table = $getTableNodeFromLexicalNodeOrThrow(cell);
-      const cells = table.getFirstChild<TableRowNode>()?.getChildren<TableCellNode>() ?? [];
+      const firstRowNode = table.getFirstChild();
+      const cells = $isTableRowNode(firstRowNode) ? firstRowNode.getChildren().filter($isTableCellNode) : [];
       if (!cells[colIndex] || !cells[colIndex + 1]) return;
-      const renderWidths = cells.map((c) => {
+      const renderWidths = cells.map((c: TableCellNode) => {
         const dom = editor.getElementByKey(c.getKey());
         return dom ? dom.getBoundingClientRect().width : 75;
       });

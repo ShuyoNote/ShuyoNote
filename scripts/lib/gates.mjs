@@ -811,6 +811,19 @@ export const GATES = [
     incident:
       "表格里拖选单元格就报 `Lexical error #335`（`tableObserver not found for tableKey`）—— owner 2026-10-08 的生产日志连发 6 次；真因是那次修复**只打在 dev 产物**、而线上/发布版走 `production` ⇒ 从没生效（本门禁跑真构建，只修 dev 的回归会当场变红）",
   },
+  {
+    id: "check-codeblock-gutter",
+    group: "browser",
+    label: "代码块行号走原生 data-gutter（真实 Chromium ＋ 真构建）",
+    cmd: ["pnpm build:web", "node scripts/check-codeblock-gutter.mjs"],
+    counters: "auto",
+    flaky: true,
+    // ⚠️ incident 必须写**真事**：2026-12-03 升 Lexical 0.54 后实测发现代码元素上**没有** `data-gutter`
+    //   —— `registerCodeGutter` 只监听内建 `CodeNode`，而本仓代码块是子类（`shuyo-code`）。
+    //   后果是"官方推荐的 CSS 画行号永远不生效"，但**不报错、测试全绿**，只有看界面才知道。
+    incident:
+      "代码块行号只能靠 JS 覆盖层算几何（2026-12-03 实测 `data-gutter` 为 null）—— 子类收不到原生 gutter 监听；升级后若补丁失效，行号会静默退回 JS 或直接消失",
+  },
 
   // ---- mobile（需先起 dev server）----
   // browser / mobile 这两组要真实 Chromium（+ dev server），是仓库里唯一有 flake 风险的档。

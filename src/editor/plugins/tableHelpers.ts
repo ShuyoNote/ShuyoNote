@@ -14,6 +14,7 @@ import {
   $getTableRowIndexFromTableCellNode,
   $isTableCellNode,
   $isTableNode,
+  $isTableRowNode,
   $isTableSelection,
   TableCellHeaderStates,
   type TableCellNode,
@@ -63,12 +64,20 @@ export function $getTargetCells(): TableCellNode[] {
   return ctx ? [ctx.cell] : [];
 }
 
+/** 0.53 起遍历/取子节点的泛型参数被移除 ⇒ 用类型守卫收窄（行为不变）。 */
+function rowsOf(table: TableNode): TableRowNode[] {
+  return table.getChildren().filter($isTableRowNode);
+}
+function cellsOf(row: TableRowNode): TableCellNode[] {
+  return row.getChildren().filter($isTableCellNode);
+}
+
 export function $selectRow(tableKey: string, rowIndex: number) {
   const table = $getNodeByKey(tableKey);
   if (!$isTableNode(table)) return;
-  const row = table.getChildren<TableRowNode>()[rowIndex];
+  const row = rowsOf(table)[rowIndex];
   if (!row) return;
-  const cells = row.getChildren<TableCellNode>();
+  const cells = cellsOf(row);
   if (cells.length === 0) return;
   $setSelection($createTableSelectionFrom(table, cells[0], cells[cells.length - 1]));
 }
@@ -76,10 +85,10 @@ export function $selectRow(tableKey: string, rowIndex: number) {
 export function $selectColumn(tableKey: string, colIndex: number) {
   const table = $getNodeByKey(tableKey);
   if (!$isTableNode(table)) return;
-  const rows = table.getChildren<TableRowNode>();
+  const rows = rowsOf(table);
   if (rows.length === 0) return;
-  const first = rows[0].getChildren<TableCellNode>()[colIndex];
-  const last = rows[rows.length - 1].getChildren<TableCellNode>()[colIndex];
+  const first = cellsOf(rows[0])[colIndex];
+  const last = cellsOf(rows[rows.length - 1])[colIndex];
   if (!first || !last) return;
   $setSelection($createTableSelectionFrom(table, first, last));
 }
@@ -97,12 +106,14 @@ export function $setCellsAlign(align: ElementFormatType) {
 }
 
 export function $isHeaderRow(table: TableNode): boolean {
-  const cell = table.getFirstChild<TableRowNode>()?.getFirstChild<TableCellNode>();
-  return cell ? cell.hasHeaderState(TableCellHeaderStates.ROW) : false;
+  const firstRow = table.getFirstChild();
+  const cell = $isTableRowNode(firstRow) ? firstRow.getFirstChild() : null;
+  return $isTableCellNode(cell) ? cell.hasHeaderState(TableCellHeaderStates.ROW) : false;
 }
 
 export function $isHeaderColumn(table: TableNode): boolean {
-  const rows = table.getChildren<TableRowNode>();
-  const cell = rows[0]?.getChildren<TableCellNode>()[0];
+  const rows = rowsOf(table);
+  const firstCells = rows[0] ? cellsOf(rows[0]) : [];
+  const cell = firstCells[0];
   return cell ? cell.hasHeaderState(TableCellHeaderStates.COLUMN) : false;
 }

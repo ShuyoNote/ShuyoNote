@@ -67,6 +67,11 @@ export function deriveContentText(docJson: string): string {
     const editor = probeEditor();
     const state = editor.parseEditorState(docJson);
     if (!state) return legacyWalk(docJson);
+    // ⭐ 2026-12-03（0.54 升级实测）：空 root 的 state **不许 setEditorState**
+    //   （0.54 会抛 `setEditorState: the editor state is empty`，而我们的探测编辑器是**复用**的
+    //   ⇒ 抛了就留上一次的文本 ⇒ 跨调用串味）。空文档本就是空文本，直接返回。
+    const empty = state.read(() => $getRoot().getChildrenSize() === 0);
+    if (empty) return legacyWalk(docJson); // ← 解析成空 root 的旧/异形文档退回老算法，⛔ 不把文本丢成空串
     editor.setEditorState(state);
     return editor.getEditorState().read(() => $getRoot().getTextContent());
   } catch {

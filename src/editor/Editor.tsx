@@ -10,7 +10,9 @@ import { CheckListPlugin } from "@lexical/react/LexicalCheckListPlugin";
 import { HorizontalRulePlugin } from "@lexical/react/LexicalHorizontalRulePlugin";
 import { TablePlugin } from "@lexical/react/LexicalTablePlugin";
 import "./prismSetup";
-import { CodeExtension, CodeIndentExtension, registerCodeHighlighting } from "@lexical/code";
+import { CodeExtension, CodeIndentExtension } from "@lexical/code";
+// 0.51 起 Prism 高亮注册搬到 @lexical/code-prism（@lexical/code 只留 Prism 无关的核心）
+import { registerCodeHighlighting } from "@lexical/code-prism";
 import { SHUYONOTE_TRANSFORMERS } from "./markdownTransformers";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { $getRoot, $createParagraphNode, $isElementNode, createEditor, ParagraphNode, type EditorState, type LexicalEditor, type LexicalNode } from "lexical";

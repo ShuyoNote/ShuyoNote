@@ -301,7 +301,8 @@ function WebBookmarkCard(props: {
         // persists and the card never re-fetches. (Writing fields on the frozen
         // node is read-only; replacing with a new node is the safe lexical way.)
         editor.update(() => {
-          const cur = $getNodeByKey<WebBookmarkNode>(props.nodeKey);
+          const found = $getNodeByKey(props.nodeKey);
+          const cur = found instanceof WebBookmarkNode ? found : null;
           if (cur) {
             cur.replace(
               $createWebBookmarkNode(
@@ -359,7 +360,8 @@ function WebBookmarkCard(props: {
         if (!u || u === props.url) return;
         if (!u.includes("://")) u = `https://${u}`;
         editor.update(() => {
-          const cur = $getNodeByKey<WebBookmarkNode>(props.nodeKey);
+          const found = $getNodeByKey(props.nodeKey);
+          const cur = found instanceof WebBookmarkNode ? found : null;
           if (cur) {
             cur.replace($createWebBookmarkNode(u));
           }
