@@ -1141,8 +1141,10 @@
   padding-right: var(--space-2);
   text-align: right;
   white-space: pre;
-  font-size: 0.85em;
-  line-height: 1.5;
+  /* 字号与行高都继承正文：0.85em 配 1.5 ⇒ 行高 18.36px，而正文是 21.6px，数字每行上漂 3.24px
+     —— owner 2026-12-03 截图里的「行号没对齐」就是它。两者都 inherit ⇒ 同为 21.6px ✓ */
+  font-size: inherit;
+  line-height: inherit;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
   user-select: none;

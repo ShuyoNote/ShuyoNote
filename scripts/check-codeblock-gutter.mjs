@@ -151,6 +151,10 @@ try {
       content: before.content,
       pointerEvents: before.pointerEvents,
       lines: ((el.innerText || "").match(/\n/g) || []).length + 1,
+      // ⭐ 2026-12-03（owner 截图"行号没对齐"）：行号与正文**行高必须逐像素相等**，
+      //   否则 0.85em×1.5 会让数字每行上漂 3.24px（18.36 vs 21.6）。
+      codeLineHeight: getComputedStyle(el).lineHeight,
+      gutterLineHeight: before.lineHeight,
       rect: { x: Math.round(r.left), y: Math.round(r.top) },
     };
   });
@@ -165,6 +169,10 @@ try {
       `::before 真的把每一行数字画出来了（实测 ${JSON.stringify(info.content)}）`,
     );
     ok(info.pointerEvents === "none", `行号层不吃点击（pointer-events=${info.pointerEvents}）`);
+    ok(
+      info.gutterLineHeight === info.codeLineHeight,
+      `行号与正文的行高逐像素相等（行号 ${info.gutterLineHeight} / 正文 ${info.codeLineHeight}）`,
+    );
 
     // 点行号列：不许把整块文字选中（伪元素在 contenteditable 里，最怕"点一下就全选"）
     await page.mouse.click(info.rect.x + 8, info.rect.y + 30);
