@@ -11,9 +11,11 @@
 //
 // 锚点断言 + 幂等：改不动就 exit 1；已改过就跳过（postinstall 会重复跑）。
 import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = "C:/Users/cnzen/zhai/repos/ShuyoNote";
+// ⚠️ 路径从脚本位置推导（⛔ 不要写死本机绝对路径：CI 在 Linux 上跑 postinstall，会直接失败）
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PNPM = join(ROOT, "node_modules/.pnpm");
 const VERSION = "0.54.0";
 

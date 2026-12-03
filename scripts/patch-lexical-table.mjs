@@ -11,8 +11,11 @@
 //   ② 变更监听也挂到**模型表类**（`shuyo-table`）上 —— 本仓把内建 table 子类化了，
 //      Lexical 只按 `node.__type` 投递变更，不挂子类就永远没有观察者。
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = "C:/Users/cnzen/zhai/repos/ShuyoNote";
+// ⚠️ 路径从脚本位置推导（⛔ 不要写死本机绝对路径：CI 在 Linux 上跑 postinstall，会直接失败）
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = `${ROOT}/node_modules/@lexical/table/dist`;
 const DEV = `${DIST}/LexicalTable.dev.js`;
 const PROD = `${DIST}/LexicalTable.prod.js`;
