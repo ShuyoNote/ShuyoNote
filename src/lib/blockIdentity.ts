@@ -51,7 +51,15 @@ function collectText(node: Record<string, unknown>): string {
   for (const k of kids) {
     if (!k || typeof k !== "object") continue;
     const child = k as Record<string, unknown>;
-    if (typeof child.text === "string") out += child.text;
+    // ⭐ 2026-12-03（为 Lexical 0.5x 的代码块新形态留好口子）：
+    //   0.54 起，「Markdown 导入的代码块」在 JSON 里是**逐行 LineBreakNode ＋ TabNode**，
+    //   不再是"一个 TextNode 里带 \n"（上游 #9911）。这些节点**没有 `text` 字段** ⇒
+    //   只拼 `text` 会把换行/制表符静默吞掉（mermaid 的 `src` 会变成一行、搜索/预览也跟着错）。
+    //   这里按类型补出对应字符：`linebreak` ⇒ \n、`tab` ⇒ \t。
+    //   ⚠️ 对 0.50 无影响（那种节点不会出现在代码块里），是**前向兼容**，不是改口径。
+    if (child.type === "linebreak") out += "\n";
+    else if (child.type === "tab") out += "\t";
+    else if (typeof child.text === "string") out += child.text;
     out += collectText(child);
   }
   return out;

@@ -240,3 +240,39 @@ describe("读块 ID 的小工具", () => {
     expect(topLevelBlockIds("不是 JSON")).toEqual([]);
   });
 });
+
+describe("⭐ 2026-12-03：代码块的新 JSON 形态（Lexical 0.5x 前向兼容）", () => {
+  it("mermaid 代码块逐行 LineBreakNode ＋ TabNode 时，src 仍保留换行与制表符", () => {
+    // 0.54 起「Markdown 导入的代码块」长这样：一个 code 节点，children 是逐行的 linebreak ＋ tab
+    const doc = {
+      root: {
+        type: "root",
+        version: 1,
+        direction: null,
+        format: "",
+        indent: 0,
+        children: [
+          {
+            type: "code",
+            version: 1,
+            language: "mermaid",
+            direction: null,
+            format: "",
+            indent: 0,
+            children: [
+              { type: "text", text: "graph TD" },
+              { type: "linebreak", version: 1 },
+              { type: "tab", version: 1 },
+              { type: "text", text: "A-->B" },
+            ],
+          },
+        ],
+      },
+    };
+    let n = 0;
+    const out = JSON.parse(toModelDoc(JSON.stringify(doc), () => `test-id-${++n}`));
+    const node = out.root.children[0];
+    expect(node.type, "mermaid 代码块仍要被识别成图块").toBe("mermaid");
+    expect(node.src, `换行/制表符不许被吞（实际 ${JSON.stringify(node.src)}）`).toBe("graph TD\n\tA-->B");
+  });
+});
