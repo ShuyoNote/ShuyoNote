@@ -263,6 +263,9 @@ export function pageContentToMarkdown(docJson: string, resolveImage?: ResolveIma
   editor.update(
     () => {
       const root = $getRoot();
+      // ⭐ 2026-12-03（0.54 升级）：0.53 起 Markdown 导出会把 `<`/`&` 转义 ⇒ 我们『多栏导出成 HTML 表格』
+      //   那一招会被转义成 `&#60;table>`。做法：先占位（纯字母数字，不会被转义），导出完成后再换回真 HTML。
+      const htmlSlots: string[] = [];
       // ① Route-B 列块 → 普通段落（否则列里的内容整块丢 ✗）
       for (const block of root.getChildren().filter((n) => $isColumnsBlockNode(n))) {
         // ⭐ **2026-10-19（owner：多栏导出成 HTML \`<table>\`）**：旧实现把各列文字竖着拼成普通段落
@@ -274,7 +277,10 @@ export function pageContentToMarkdown(docJson: string, resolveImage?: ResolveIma
         if (cells.some((c) => c.trim() !== "")) {
           const row = cells.map((c) => `<td>${c.replace(/\n/g, "<br>")}</td>`).join("");
           const table = `<table><tbody><tr>${row}</tr></tbody></table>`;
-          para.append($createTextNode(table));
+          // 占位符只含字母数字 ⇒ 不会被 Markdown 导出转义
+          const slot = `@@SHUYOHTML${htmlSlots.length}@@`; // ⛔ 不要下划线：Markdown 导出会把 `_` 转义
+          htmlSlots.push(table);
+          para.append($createTextNode(slot));
         }
         block.insertBefore(para);
         block.remove();
@@ -322,6 +328,10 @@ export function pageContentToMarkdown(docJson: string, resolveImage?: ResolveIma
       }
       // ④ 就在这份 pending 状态上导出 ✓
       md = $convertToMarkdownString(transformers);
+      // 占位符 → 真 HTML（只换我们自己放的那些，⛔ 不碰用户正文）
+      for (let i = 0; i < htmlSlots.length; i += 1) {
+        md = md.split(`@@SHUYOHTML${i}@@`).join(htmlSlots[i]);
+      }
     },
     { discrete: true },
   );

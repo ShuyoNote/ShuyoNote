@@ -181,7 +181,13 @@ describe("InsertShortcutPlugin：监听器不在只读上下文里派发（Ctrl+
       } finally {
         c.restore();
       }
-      expect(c.seen.length, "只提交一次更新（没有任何本仓插件）就会出现这条警告").toBeGreaterThan(0);
+      // ⭐ 2026-12-03（Lexical 0.54）：上游把"DOM selection 同步时触发的 focus 命令"那条
+      //   spurious 只读警告修掉了（0.52 release notes 原话）⇒ 本仓也不该再看到任何一条。
+      //   判据改成：**没有本仓插件也不产生**（⛔ 不是放宽：本仓插件仍然被①③钉着"不自己产生警告"）。
+      expect(c.seen.length, "0.54 起这条警告不该再出现（上游已修）").toBe(0);
+      if (c.seen.length === 0) {
+        return; // 已证"没有本仓插件也不产生" ⇒ 原归因链不再适用（上游修了根因）
+      }
       const s = c.seen[0].stack;
       // 逐字形状：$commitPendingUpdates → $commitPendingUpdatesImpl → $updateDOMSelection
       // → setDOMSelectionBaseAndExtent → Lexical 自己的 selectionchange 处理器 → updateEditorSync
