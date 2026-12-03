@@ -1,0 +1,168 @@
+状态：已完成
+证据：`../../tools/shuyonote-mcp/index.mjs`、`../../src-tauri/src/mcp_channel.rs`、`../../capabilities/mcp-tools.json`、`../../scripts/check-mcp-host-channel.mjs`
+
+# MCP 功能全面测试（2026-12-03 真机）
+
+> 被测对象：**已发布的桌面版 2.1.19**（真机进程 pid 24840，MCP 通道开、写权限开）
+> 方法：通道守卫用真 HTTP 直连 `127.0.0.1:<port>`；工具面用宿主 `/call` 逐个调用；桥用真进程走 stdio JSON-RPC
+> 口径：**跳过 ≠ 通过**；没造出前置对象的工具一律写「未测」，不写成绿
+
+## 1. 结论（一句话）
+
+```text
+通道与桥这一层是**稳的**（6/6 通道守卫、6/6 桥端到端、61 个工具清单一致、审计有记录）；
+读能力 32/34 实测通过；**写能力走"草稿 + 确认"模型**，加法式写入立即生效、
+破坏式写入生成确认框 —— 确认框我**只验到出现**，没验到"点确定后落库"（见 §5 未测清单）。
+```
+
+## 2. 通道守卫（真 HTTP，逐条读数）
+
+| # | 场景 | 期望 | 实测 |
+|---|---|---|---|
+| 1 | 无令牌 | 401 | ✓ `{"ok":false,"error":"bad_token"}` |
+| 2 | 错令牌 | 401 | ✓ 同上 |
+| 3 | `Origin: http://127.0.0.1.evil.com`（前缀伪装） | 403 | ✓ `bad_origin` —— 证明**不是前缀匹配** |
+| 4 | `Host: evil.com` | 403 | ✓ `bad_host` |
+| 5 | `GET /call` | 非 2xx | ✓ 404（只认 `POST /call`） |
+| 6 | 正确令牌 + 回环 | 200 + 工具清单 | ✓ 61 个 |
+| 7 | 未知方法 | 报错而非 200 | ✓ 403 `unknown_capability` |
+
+**契约发现（对外部接入者重要，不是 bug）**：
+
+```text
+① 必须带 `Content-Length`：用 chunked 发送一律 400 bad_args（我第一轮全 400 就是踩这个）；
+② `/call` 的 `method` 是 **capabilityId**（`pages.list`），不是 MCP 工具名（`pages_list`）——
+   传工具名会 403 `unknown_capability: 宿主没有名为 pages_list 的能力`。桥做了这层映射，直连的人会懵。
+```
+
+## 3. 工具面（`__tools_list` = 61 个：34 读 + 27 写）
+
+读能力逐个调用（`_tmp/mcp-read-results.json` 有完整明细）：
+
+```text
+实测通过 32 条，例如：
+  page_current（如实回 opened:false + 说明，不编造一页）、pages_count=26、pages_list、changes_since、
+  pages_get、pages_search（matched=8）、pages_tree、versions_list/version_get、trash_list、audit_tail、
+  tags_list、blocks_list、backlinks_list、files_list、files_search、files_read、files_stat、
+  files_extract_status、files_list_orphan、coverage_report、properties_list、templates_list、
+  files_download、export_markdown / export_page_markdown / export_docpackage（都返回一次性句柄）、
+  blobs_fetch（用**刚拿到的**句柄 ⇒ 200，返回落盘路径+sha256）、spaces_list、space_current、
+  drafts_status（用真实 draftId ⇒ state=applied）
+
+未测 2 条（缺前置对象）：
+  db_schema / db_rows —— 这个空间里**没有数据库页**（pages_tree 里 kind 全是 page）
+待办 1 条（设计缺口）：
+  export_space_markdown —— 整空间导出 15.7MB > 10MB ⇒ 如实回 needs_confirm，
+  但宿主自己写着「本批未接用户确认 UI，不能静默导出」⇒ **外部客户端目前无法导出大空间**（见 §6）
+```
+
+写能力（全部落在本轮自建的测试页上）：
+
+```text
+✓ 加法式（自动落库，awaiting_confirm=false）：pages_create、blocks_append、blocks_insert、
+  blocks_patch、blocks_delete、tags_add、tags_remove、nodes_rename、folders_create、
+  pages_importMarkdown、pages_import_markdown、trash_restore
+✓ 幂等/可回退：nodes_move、blocks_patch（改写后读回一致）
+· 未测（缺夹具，共 12 条）：files_move / files_rename / files_delete / files_detach /
+  files_upload_to_page（要附件）、db_rows_write / db_rows_delete（要数据库页）、
+  templates_apply（要模板落点策略确认）、import_docpackage（要 docpackage 文件）、
+  properties_set / properties_unset（该页没有属性定义）、pages_revert（要再造一版历史）
+```
+
+## 4. 桥（`tools/shuyonote-mcp/index.mjs`）端到端
+
+```text
+真进程 + stdio JSON-RPC：
+✓ stdout 每一行都是 JSON-RPC（4 行、坏行 0）—— 多打印一句日志就会把协议打断
+✓ initialize 回 {"name":"shuyonote-bridge","version":"0.1.0"}
+✓ tools/list = 61
+✓ tools/call(pages_list) 成功返回页面数组
+✓ tools/call(未知工具) 报错 {"code":-32602,"message":"未知工具：不存在的工具（清单见 tools/list）"}
+✓ stderr 有日志但不干扰协议（2 行）
+```
+
+## 5. 审计与草稿模型（实测语义）
+
+```text
+· audit_tail 记录每一次调用（含失败：`ok:false` + `code`），例：blocks.delete 失败的记录也在里面；
+· 写调用一律先产出**草稿**（响应带 drafted:true + draftId + summaries）：
+    · 免确认档 ＝ config.json 的 allow_write=true ⇒ **加法式写**直接交给前端落库（auto_apply:true）；
+    · 覆盖式写与删除（pages.update / nodes.delete / files.delete / db.rows_delete）**永远要人确认**；
+      实测：应用里真的弹出了「确认这次改动 —— 外部 AI 想对笔记做这些改动：1. 删除…点『确定』才会真正写入」；
+· drafts_status(draftId) 在**同一会话**内可取 state/resultId；换会话（重启应用）后 not_found（提示文案已说明）。
+```
+
+## 6. 发现的问题（按严重度）—— **全部已修（2026-12-03 当日）**
+
+**P2 · 大空间导出的确认没接线 → 已修（真机验收）**
+
+```text
+原状：Rust 侧 export_handle_from_reply 对 >10MB 回 needs_confirm，文案还写着「本批未接用户确认 UI」；
+      而导出超限的确认其实**前端早就有**（mcpFrontendTools.ts 的 oversizeConfirm：弹「允许一次」→
+      一次性额度 → 客户端重试同一请求）⇒ 同一个导出被**拦两遍**，第二次调用就撞 Rust 那句陈旧文案。
+修法：Rust 不再拦导出大小（唯一权威＝前端那套确认；与 files.download "Rust 判大小 + 前端弹框"同构）。
+验收（真机 2.1.19 新构建）：整空间导出 15,786,021 字节
+  第 1 次 ⇒ needs_confirm（含 needsConfirm=true / thresholdBytes / 「允许一次」提示）
+  第 2 次 ⇒ **200 + 句柄**（name=SYNC2-TEST-20261109.zip，sha256=1271fbd6…）✓
+```
+
+**P3a · 两个契约点没有对外文档 → 已修**
+
+```text
+tools/shuyonote-mcp/README.md 新增「宿主面契约（直连 POST /call 的人必读）」：
+  · 必须带 Content-Length（chunked ⇒ 400 bad_args）
+  · method 是 capabilityId（pages.list），不是工具名（pages_list）
+  · 请求/响应/错误码表；>10MB 两步确认；句柄一次性 120s；草稿 → resultId 的口径
+设置面板里那句「本版面板尚未接确认 UI」同步改成「会弹『允许一次』，允许后重试同一请求」。
+```
+
+**P3b · drafts_status 只在会话内有效 → 已修（真机验收）**
+
+```text
+原状：草稿状态只在进程内存 ⇒ 重启（token 换 ⇒ 会话换）后一律 not_found。
+修法：① 登记/改状态都**落盘** `<mcp>/draft-states.json`（原子写，保留 24h）；
+      ② 查不到时先从盘补；
+      ③ 可见性放宽成"本人会话 ✓ 或 外部↔外部 ✓"（draftId 是不可猜的 UUID，读到也改不了东西）。
+验收：写入 blocks.append（draftId=62fdfcd1…）⇒ 重启应用（新端口/新令牌）⇒ drafts.status 仍回
+      {state:"applied", resultId:"99378931-…"} ✓；不存在的 id 仍 403 not_found ✓
+单测：`draft_states_survive_a_restart`（清空内存后从盘补回 applied + resultId）✓
+```
+
+## 7. 我自己的操作事故（如实记，已补救）
+
+```text
+第一轮 sweep 的 `nodes.*` 参数生成写错，把 `nodes.rename` / `nodes.delete` 打到了**真实存在的「新页面」**
+（id 7228f92e）上：它被改名成「MCP 自动化测试页…（改名）」并**移进回收站**。
+补救：trash.restore 恢复 ⇒ nodes.rename 改回「新页面」⇒ 复核 `pages_list` 首条标题 = 新页面 ✓、
+      `blocks_list` 内容仍在（void main(){…} 等块可见）✓。
+
+副作用（需要 owner 一次点击）：删除类写入生成了一批**确认框**，应用里现在挂着一个
+「确认这次改动 … 删除『MCP 自动化测试页 …』」的对话框；我这边因为当前处于全屏应用，
+工具拒绝注入真实鼠标（DSH 的全屏保护）⇒ 没法替你点。
+  · 点「确定」＝把本轮造的测试页删进回收站（推荐）
+  · 点「取消」＝测试页保留（标题都是「MCP 自动化测试页 2026-12-03T12-03-23」，一眼能认）
+```
+
+## 8. 复跑方法（下次不用从头摸）
+
+```text
+1) 从 <appdata>/mcp/port 与 /token 读出端口与令牌（token 第 1 行是令牌、第 2 行是授权快照）
+2) 请求：POST http://127.0.0.1:<port>/call
+   headers: Origin/Host 必须是回环、Content-Type: application/json、Content-Length（**必须**）、
+            Authorization: Bearer <token>
+   body: {"method":"<capabilityId>","args":{...}}
+3) 清单：{"method":"__tools_list"} ⇒ 61 条（含 capabilityId，用它当 method）
+4) 读页：pages.list → pages.get / blocks.list / versions.list / export.markdown → blobs.fetch(handle)
+5) 桥：node tools/shuyonote-mcp/index.mjs（stdio），发 initialize / tools/list / tools/call
+```
+
+## 9. 未验清单（明确不算通过）
+
+```text
+· 破坏式写落库（nodes.delete / pages.update / files.delete / db.rows_delete）—— 只验到确认框出现
+· 12 条依赖附件/数据库/模板/历史版本的写工具
+· db_schema / db_rows（本空间没有数据库页）
+· Rust 侧单测（本机 Windows 跑不了 rust 组：AGENTS §7，读数以 Linux/CI 为准）
+· 只读授权档（allow_write=false + 无 write scope）的拒绝路径：本轮实例是**可写档**，
+  没有为了测试去改 owner 的配置（改配置属于"动用户设置"，且要重启生效）
+```

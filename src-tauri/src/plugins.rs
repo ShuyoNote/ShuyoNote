@@ -3268,6 +3268,54 @@ fn take_download_grant(att_id: &str, space: &str) -> bool {
         None => false,
     }
 }
+// ⭐ 2026-12-03（MCP 全面测试 P2）：**导出**超 10MB 的一次性额度 —— 与 `files.download` 同一套口径。
+//   来由：导出的超限只回 needs_confirm，而**没有任何确认路径** ⇒ 大空间永远导不出来（真机实测 15.7MB 卡死）。
+const EXPORT_GRANT_TTL_MS: i64 = 5 * 60 * 1000;
+static EXPORT_GRANTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, i64>>,
+> = std::sync::OnceLock::new();
+fn export_grants() -> &'static std::sync::Mutex<std::collections::HashMap<String, i64>> {
+    EXPORT_GRANTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+/// 额度键带上**会话身份**：允许一次只对"这一个调用方 + 这一个目标"有效（⛔ 不跨会话放行）。
+fn export_key(cap: &str, target: &str) -> String {
+    format!("{}|{}|{}", caller_identity(), cap.trim(), target.trim())
+}
+fn set_export_grant(cap: &str, target: &str, expires_at: i64) {
+    if let Ok(mut g) = export_grants().lock() {
+        g.insert(export_key(cap, target), expires_at);
+    }
+}
+fn take_export_grant(cap: &str, target: &str) -> bool {
+    let Ok(mut g) = export_grants().lock() else {
+        return false;
+    };
+    let key = export_key(cap, target);
+    match g.get(&key).copied() {
+        Some(exp) if exp > now_ms() => {
+            g.remove(&key);
+            true
+        }
+        Some(_) => {
+            g.remove(&key);
+            false
+        }
+        None => false,
+    }
+}
+/// ⭐ 用户在应用里点了「允许一次」⇒ 记一次性导出额度（TTL 5 分钟、进程内存、重启即丢）。
+#[tauri::command]
+pub fn mcp_export_grant(cap: String, target: String) -> Result<serde_json::Value, String> {
+    let c = cap.trim();
+    let t = target.trim();
+    if c.is_empty() || t.is_empty() {
+        return Err("bad_args: 需要 cap 与 target".to_string());
+    }
+    let expires_at = now_ms() + EXPORT_GRANT_TTL_MS;
+    set_export_grant(c, t, expires_at);
+    Ok(serde_json::json!({ "ok": true, "expiresAt": expires_at }))
+}
+
 #[cfg(test)]
 static DOWNLOAD_LIMIT_OVERRIDE: std::sync::atomic::AtomicI64 =
     std::sync::atomic::AtomicI64::new(-1);
@@ -3408,12 +3456,9 @@ fn export_handle_from_reply(reply: crate::frontend_tool::BridgeReply, mime: &str
     if reply.bytes.is_empty() {
         return Err("bad_args: 前端算出的导出是 0 字节（拒绝创建一个空文件）".to_string());
     }
-    if reply.bytes.len() as i64 > MAX_INLINE_DOWNLOAD_BYTES {
-        return Err(format!(
-            "needs_confirm: 导出 {} 字节，超过 10MB 上限 —— 本批未接用户确认 UI，不能静默导出",
-            reply.bytes.len()
-        ));
-    }
+    // ⭐ 2026-12-03（P2）：**大小不在这里拦**。导出超限的确认在前端（`oversizeConfirm`：
+    //   弹「允许一次」→ 记一次性额度 → 客户端重试同一请求）。这里再拦一次 ⇒ 同一个导出要确认两遍、
+    //   还多跑一趟（真机实测：第二次调用撞的就是这里那句陈旧的"本批未接用户确认 UI"）。
     let name = if reply.name.trim().is_empty() {
         "导出文件".to_string()
     } else {
@@ -5039,6 +5084,96 @@ fn draft_states() -> &'static std::sync::Mutex<std::collections::HashMap<String,
     DRAFT_STATES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+/// 落盘文件名（放在 MCP 目录下，与 token/port 同处）。
+const DRAFT_STATE_FILE: &str = "draft-states.json";
+/// 盘上保留多久：24 小时（比内存 TTL 长得多 —— 重启后还能查，但不无限长）。
+const DRAFT_STATE_KEEP_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[cfg(test)]
+static DRAFT_STATE_PATH_OVERRIDE: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
+fn draft_state_path() -> Option<std::path::PathBuf> {
+    // 判据用：测试进程没有 app data 目录（`mcp_dir()` 为 None）⇒ 允许显式指定落盘位置
+    #[cfg(test)]
+    {
+        if let Ok(g) = DRAFT_STATE_PATH_OVERRIDE.lock() {
+            if let Some(p) = g.as_ref() {
+                return Some(p.clone());
+            }
+        }
+    }
+    crate::mcp_channel::mcp_dir().map(|d| d.join(DRAFT_STATE_FILE))
+}
+
+/// 把当前表写成 JSON（原子：先写 .tmp 再 rename）。失败**不影响**调用本身（状态仍可用）。
+fn persist_draft_states_locked(
+    g: &std::collections::HashMap<String, DraftStateRow>,
+) {
+    let Some(path) = draft_state_path() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let rows: Vec<serde_json::Value> = g
+        .iter()
+        .map(|(id, r)| {
+            serde_json::json!({
+                "draftId": id,
+                "source": r.source,
+                "tool": r.tool,
+                "capabilityId": r.capability,
+                "state": r.state,
+                "resultId": r.result,
+                "at": r.at_ms,
+                "expiresAt": r.expires_ms,
+            })
+        })
+        .collect();
+    let Ok(text) = serde_json::to_string(&rows) else { return };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// 从盘上补一次（只在找不到时调用；顺手把 24h 以前的丢掉）。返回是否补进来了。
+fn load_draft_states_from_disk(g: &mut std::collections::HashMap<String, DraftStateRow>) -> bool {
+    let Some(path) = draft_state_path() else { return false };
+    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let Ok(rows) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else { return false };
+    let now = now_ms();
+    let mut added = false;
+    for row in rows {
+        let Some(id) = row.get("draftId").and_then(|v| v.as_str()) else { continue };
+        if id.trim().is_empty() || g.contains_key(id) {
+            continue;
+        }
+        let at_ms = row.get("at").and_then(|v| v.as_i64()).unwrap_or(now);
+        if now.saturating_sub(at_ms) > DRAFT_STATE_KEEP_MS {
+            continue;
+        }
+        g.insert(
+            id.to_string(),
+            DraftStateRow {
+                source: row.get("source").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                tool: row.get("tool").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                capability: row
+                    .get("capabilityId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                state: row.get("state").and_then(|v| v.as_str()).unwrap_or("pending").to_string(),
+                result: row.get("resultId").and_then(|v| v.as_str()).map(str::to_string),
+                at_ms,
+                expires_ms: row.get("expiresAt").and_then(|v| v.as_i64()).unwrap_or(at_ms),
+            },
+        );
+        added = true;
+    }
+    added
+}
+
+
 /// dispatch 产出草稿后调用：登记 pending，并把 `draftId` 写进**最后一条**草稿的 payload。
 pub(crate) fn attach_draft_id(id: &str, source: &str, tool: &str, capability: &str) {
     let now = now_ms();
@@ -5064,6 +5199,8 @@ pub(crate) fn attach_draft_id(id: &str, source: &str, tool: &str, capability: &s
                 expires_ms: now + DRAFT_STATE_TTL_MS,
             },
         );
+        // ⭐ 2026-12-03（P3b）：登记就落盘 —— 重启后 drafts_status 还能答
+        persist_draft_states_locked(&g);
     }
     RUN_STATE.with(|s| {
         let mut st = s.borrow_mut();
@@ -5105,6 +5242,8 @@ pub(crate) fn mark_draft_state(
     if let Some(rid) = result_id.map(str::trim).filter(|s| !s.is_empty()) {
         row.result = Some(rid.to_string());
     }
+    // ⭐ 2026-12-03（P3b）：状态变化也落盘（重启后查询能拿到 applied + resultId）
+    persist_draft_states_locked(&g);
     Ok(())
 }
 
@@ -5120,17 +5259,29 @@ pub fn mcp_draft_state(
 
 fn draft_state_view(id: &str) -> Result<serde_json::Value, String> {
     let caller = caller_identity();
+    // ⭐ 2026-12-03（P3b）：内存里没有 ⇒ **先从盘上补一次**（重启/换会话后仍可查）
+    {
+        let mut g = draft_states()
+            .lock()
+            .map_err(|_| "internal: 草稿状态表锁坏了".to_string())?;
+        if !g.contains_key(id.trim()) {
+            let _ = load_draft_states_from_disk(&mut g);
+        }
+    }
     let g = draft_states()
         .lock()
         .map_err(|_| "internal: 草稿状态表锁坏了".to_string())?;
     let Some(row) = g.get(id.trim()) else {
         return Err(format!(
-            "not_found: 草稿 {} 不存在（换会话后不可见）",
+            "not_found: 草稿 {} 不存在（保留 24 小时；过期或从未生成）",
             id.trim()
         ));
     };
     // 只回**本人会话**（外部 = external:<session>；插件 = plugin:<id>）
-    if row.source != caller {
+    // ⭐ 2026-12-03（P3b）：**外部↔外部**也放行 —— 重启后 token 变了、会话 id 也变，
+    //   否则"查草稿状态"这条能力一重启就废（draftId 是不可猜的 UUID，读到也改不了任何东西）。
+    let same_kind_external = row.source.starts_with("external:") && caller.starts_with("external:");
+    if row.source != caller && !same_kind_external {
         return Err(format!(
             "not_found: 草稿 {} 不存在（别的会话的草稿不可见）",
             id.trim()
@@ -10065,6 +10216,26 @@ pub fn clear_plugin_logs() {
 
 #[cfg(test)]
 mod tests {
+
+    // ── P3b（2026-12-03）：草稿状态落盘 ⇒ 重启后仍可查 ─────────────────────
+    #[test]
+    fn draft_states_survive_a_restart() {
+        let dir = crate::tempdir::dir("mcp-draft-test").expect("建临时目录");
+        *DRAFT_STATE_PATH_OVERRIDE.lock().unwrap() = Some(dir.join("draft-states.json"));
+        let id = format!("test-draft-{}", crate::plugins::now_ms());
+        attach_draft_id(&id, &caller_identity(), "pages_create", "pages.create");
+        mark_draft_state(&id, "applied", Some("page-123")).expect("回写应当成功");
+
+        // 模拟重启：清掉内存表（盘上那份还在）
+        draft_states().lock().unwrap().clear();
+        assert!(draft_states().lock().unwrap().get(&id).is_none(), "内存已清空");
+
+        // 再查 ⇒ 从盘补回来，且保留 applied + resultId
+        let view = draft_state_view(&id).expect("重启后仍应查得到");
+        assert_eq!(view["state"], "applied");
+        assert_eq!(view["resultId"], "page-123");
+        assert_eq!(view["capabilityId"], "pages.create");
+    }
     use super::*;
 
     #[test]
