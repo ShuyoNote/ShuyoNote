@@ -186,3 +186,73 @@ flake（2026-12-03，main 5ece0b8f 首次 CI）：
 未验（不算通过，本报告 §9 已列）之外的补充：
   · 本次合并后 main CI 四个 job 全绿（含重跑之后），Pages 已部署 5ece0b8f。
 ```
+
+## 12. 打包后的桥（`mcp-bin\shuyonote-mcp.exe`）端到端实测（2026-12-04 12:4x）
+
+> 对象不是我上次测的源码 `tools/shuyonote-mcp/index.mjs`，而是**随应用分发的那颗 exe**
+> （MCP 客户端配置里写的就是它）；走 stdio JSON-RPC，和 Claude/DSH 这类客户端一模一样。
+
+**设备与前提**：桌面版 2.1.20（debug 构建）在跑 ｜ MCP 通道开 ｜ 授权档「可写（免确认）」｜ 当前空间 SYNC2-TEST-20261109
+
+### 12.1 读数矩阵（19 项）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | exe 存在 | ✓ `%APPDATA%\cn.shuyo.shuyonote\mcp-bin\shuyonote-mcp.exe` |
+| 2 | port / token 文件可读 | ✓ |
+| 3 | `initialize` | ✓ `{"name":"shuyonote-bridge","version":"0.1.0"}` |
+| 4 | `tools/list` 清单数 | ✓ **61**（读 34 ＋ 写 27） |
+| 5 | 清单含读工具 | ✓ `pages_list` 等 |
+| 6 | 清单含写工具（写档开着） | ✓ `blocks_append` |
+| 7 | `pages_list` 真调到宿主 | ✓ 返回真实页面对象 |
+| 8 | `spaces_list` | ✓ `{active, spaces[]}` |
+| 9 | `blocks_list`（给 pageId） | ✓（该页是文件夹 ⇒ `[]`，合理） |
+| 10 | `audit_tail` | ✓ 返回带 capabilityId 的审计行 |
+| 11 | 写：`blocks_append` | ✓ 受理，回 `auto_apply:true` ＋ `draftId` ＋ `apply_note`（见 12.2） |
+| 12 | 写：`pages_create` + `dryRun:true` | ✓ 同步受理、**不产草稿不落库**（返回 `would` 预览） |
+| 13 | 写：缺 pageId | ✓ 同步错误 `bad_args: 未指定 pageId…` |
+| 14 | 未知工具 | ✓ `-32602 未知工具：…（清单见 tools/list）` |
+| 15 | 缺必填参数（`pages_get` 无 id） | ✓ `-32000 bad_args: 缺少参数 id` |
+| 16 | **stdout 纯净** | ✓ 10 行全 JSON-RPC、坏行 0（日志全在 stderr） |
+| 17 | App 未运行时 `initialize` | ✓ 桥本地照常应答（不需要宿主） |
+| 18 | App 未运行时 `tools/list` | ⚠️ 回 `{"tools":[]}`＋**stderr 写明原因**（见 12.3 发现 A） |
+| 19 | 写失败可追溯 | ⚠️ 异步失败只进 `apply.log`（见 12.2） |
+
+### 12.2 ⚠️ 发现 B（设计如此，但客户端难判）：写是**两段式**，失败不回传
+
+```text
+实测：blocks_append 打到「新建文件夹」（不是页面）⇒ 客户端拿到
+      {"draftId":"14e90f…","auto_apply":true,"awaiting_confirm":false,
+       "apply_note":"auto_apply：应用端随后异步落库（本响应不代表已经写入）。失败只写 <app data>/mcp/apply.log，不会回传；要确认结果请稍后重读页面/树。"}
+应用端的结论在 apply.log 里：
+      1796358680950 FAIL 向页面「新建文件夹」追加内容：该节点不是页面
+
+⇒ 客户端**无法**从响应里区分"已落库"与"落库失败"；响应自己的 apply_note 已经如实这么写了。
+  建议（都不改架构，二选一）：
+   ① 写响应里带 `apply_log` 的绝对路径（现在只有文案里的占位符），客户端可以直接去读；
+   ② 对**明显不合法**的目标做同步校验（本 case：文件夹不是页面 ⇒ 同步就拒），减少异步失败面。
+```
+
+### 12.3 ⚠️ 发现 A（有意设计，但可讨论）：App 不在时 `tools/list` 回空清单
+
+```text
+现状：通道没开/端口文件读不到 ⇒ `tools/list` 回 {"tools":[]}；原因只在 stderr：
+      通道未就绪：读不到端口文件（…\mcp\no-such-port）—— ShuyoNote 里的「外部 AI 接入」开关是不是没开？
+      tools/list：没有工具可列 —— 通道未开：读不到端口文件（…）
+这是**写死的口径**（index.mjs 头注 + judge 判据都钉着"tools/list 回空清单、tools/call 回原因"）。
+
+代价：客户端界面就是"0 个工具"，用户多半看不到 stderr ⇒ 与"这个应用没有工具"无法区分。
+建议（要 owner 拍）：把 tools/list 在"通道不可用"时改成 **JSON-RPC error**（带同一句中文原因）；
+  MCP 客户端会把 error 直接显示出来。改的话要同步改 `tools/shuyonote-mcp/judge-channel.mjs` 与
+  `check-mcp-channel-judge` 的判据（现在钉的就是空清单）。
+```
+
+### 12.4 空间现状（测试没留垃圾）
+
+```text
+SYNC2-TEST-20261109 现在只有 1 个「新建文件夹」（a6b70138…）—— 我这次所有写调用都没有产生块/页面：
+  · dryRun 不落库 ✓
+  · 打文件夹那次异步失败（apply.log 有记录）✓
+  · 上次那 4 个「MCP 自动化测试页…」在 11:23 左右被清掉了（不是我删的），回收站里还有
+    新页面 / MCP-全量测试-改名后 / U4-FINAL-9（要恢复说一声）
+```
