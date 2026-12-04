@@ -1444,7 +1444,7 @@ export interface CommandMap {
   mcp_download_grant: { args: { attId: string; spaceId?: string }; result: unknown };
   // ⭐ 2026-12-04：「下载所选」打包 zip（桌面专属；Web 走 fflate 在前端打）
   export_attachments_zip: {
-    args: { args: { wsId: string; entries: Array<{ hash: string; name: string }>; destPath: string } };
+    args: { wsId: string; entries: Array<{ hash: string; name: string }>; destPath: string };
     result: unknown;
   };
   mcp_recent_audit: { args: { limit?: number; onlyWrites?: boolean }; result: unknown[] };

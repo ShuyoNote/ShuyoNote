@@ -766,7 +766,7 @@ export const api = {
     wsId: string;
     entries: Array<{ hash: string; name: string }>;
     destPath: string;
-  }) => invoke("export_attachments_zip", { args }),
+  }) => invoke("export_attachments_zip", { wsId: args.wsId, entries: args.entries, destPath: args.destPath }),
   /** P6.2：**盘上真实有的**附件 hash（走附件目录，不是数据库）。
    *  用来把"数据库里有行、盘上没字节"如实标成「未下载」。 */
   listAttachmentHashes: () => invoke("list_attachment_hashes"),
