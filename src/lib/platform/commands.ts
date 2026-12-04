@@ -1442,6 +1442,11 @@ export interface CommandMap {
   space_package_import: { args: { payload: unknown }; result: unknown };
   mcp_recent_drafts: { args: { limit?: number }; result: unknown[] };
   mcp_download_grant: { args: { attId: string; spaceId?: string }; result: unknown };
+  // ⭐ 2026-12-04：「下载所选」打包 zip（桌面专属；Web 走 fflate 在前端打）
+  export_attachments_zip: {
+    args: { wsId: string; entries: Array<{ hash: string; name: string }>; destPath: string };
+    result: unknown;
+  };
   mcp_recent_audit: { args: { limit?: number; onlyWrites?: boolean }; result: unknown[] };
   mcp_hidden_spaces_get: { args: undefined; result: { spaceIds: string[] } };
   mcp_hidden_spaces_set: { args: { spaceIds: string[] }; result: { spaceIds: string[] } };

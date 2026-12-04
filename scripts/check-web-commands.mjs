@@ -127,6 +127,8 @@ const DESKTOP_ONLY_COMMANDS = new Map([
   ["mcp_hidden_spaces_set", "桌面专属：AI 不可见空间清单（Web 没有本机 MCP 信道/meta.db 偏好）"],
   // ⭐ B：下载超限确认的「允许一次」额度（进程内存，仅桌面）
   ["mcp_download_grant", "桌面专属：下载超限确认额度（Web 没有本机 MCP 信道/进程内额度表）"],
+  // ⭐ 2026-12-04：「下载所选」打包 zip —— 桌面写文件系统；Web 端用 fflate 在浏览器里打，不调这个命令
+  ["export_attachments_zip", "桌面专属：把选中附件打成 zip 落到本地（Web 走 fflate 前端打包）"],
   // ⭐ M2c：空间包导入落库走 SQLite 事务（Web 无本地空间库/门禁不涉）
   ["space_package_import", "桌面专属：空间包导入写本地 SQLite（Web 无本地空间库）"],
   // ⭐ M2e：导入空间包时读本机文件字节（Web 无本地文件系统）
