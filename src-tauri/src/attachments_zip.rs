@@ -60,7 +60,8 @@ pub(crate) fn write_zip(entries: &[(String, Vec<u8>)], dest: &Path) -> Result<(u
     }
     let part: PathBuf = dest.with_extension("zip.part");
     {
-        let file = fs::File::create(&part).map_err(|e| format!("无法创建 {}：{e}", part.display()))?;
+        let file =
+            fs::File::create(&part).map_err(|e| format!("无法创建 {}：{e}", part.display()))?;
         let mut zip = zip::ZipWriter::new(file);
         // 已经压过的格式（png/jpg/zip…）再 deflate 只会更慢；统一 Deflated，收益小但简单可控。
         let opts = zip::write::SimpleFileOptions::default()
@@ -132,7 +133,11 @@ pub fn export_attachments_zip(
 
     for e in &entries {
         let hash = e.hash.trim();
-        let wanted = if e.name.trim().is_empty() { hash } else { e.name.trim() };
+        let wanted = if e.name.trim().is_empty() {
+            hash
+        } else {
+            e.name.trim()
+        };
         match crate::attachments::plain_bytes_of(&app_data, &space, hash) {
             Ok(bytes) => {
                 let name = unique_name(&mut used, wanted);

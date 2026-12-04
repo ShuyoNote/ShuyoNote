@@ -1083,7 +1083,7 @@ export function FileManagerView() {
         </div>
         <div className="file-manager-actions">
           <button
-            className="fm-btn"
+            className="fm-btn fm-btn-download"
             onClick={downloadSelected}
             disabled={zipping || selectedFileIds.length === 0}
             title={
