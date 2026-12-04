@@ -1,7 +1,7 @@
 {
   "name": "shuyonote",
   "private": true,
-  "version": "2.1.19",
+  "version": "2.1.20",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-lexical-table.mjs && node scripts/patch-lexical-code-core.mjs && node scripts/patch-lexical-code-prism.mjs",
