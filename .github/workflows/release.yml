@@ -455,6 +455,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  web:
+    # ⭐ 2026-12-04（运营回执 §五-1）：**Web 构建首次进流水线**。
+    #   背景：2.1.18 的 web.zip 是人工补的，2.1.19/2.1.20 直接没有 ⇒ 自托管 Web 版只能靠人工
+    #   `pnpm build:web` + 打包上传；而 `/app/version.json` 与构建内置版本一旦对不上，
+    #   就会出现"永久提示发现新版本"（2.1.16 那次事故）。
+    #   这里按桌面 job 同一条链产出 zip：内容 = dist-web 平铺 ＋ SELF-HOST.txt。
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web
+        run: pnpm build:web
+
+      - name: Pack web.zip（平铺 ＋ SELF-HOST.txt）
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          OUT="ShuyoNote_${VER}_web.zip"
+          test -f dist-web/index.html || { echo "dist-web 没产物"; exit 1; }
+          cat > dist-web/SELF-HOST.txt <<'TXT'
+          这是 ShuyoNote 的 Web 版静态站点（自托管用）：
+            1) 解压到任意 HTTPS 静态目录即可（index.html 在根）
+            2) 需要配一个 /version.json 指向当前版本号（见仓库 docs/RELEASING.md）
+          TXT
+          (cd dist-web && zip -qr "../${OUT}" .)
+          ls -l "${OUT}"
+          echo "WEB_ZIP=${OUT}" >> "$GITHUB_ENV"
+
+      - name: Upload web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-web
+          path: ${{ env.WEB_ZIP }}
+          if-no-files-found: error
   android:
     # 对外发布的 Android APK（arm64，正式密钥签名）。
     #
@@ -881,7 +929,7 @@ jobs:
           retention-days: 14
 
   release:
-    needs: [build, android]
+    needs: [build, android, web]
     # 只有「build 成功 且 android 成功或**计划内跳过**」才发；android 真失败仍会拦下（口径不变）
     if: ${{ always() && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-latest
@@ -986,6 +1034,6 @@ jobs:
             fi
             echo "uploaded: $(basename "$f")"
             found=$((found+1))
-          done < <(find . -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' -o -name 'ShuyoNote_*_android-arm64-release.apk' -o -name 'ShuyoNote_*_android-arm64-release.apk.sha256' \))
+          done < <(find . -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' -o -name '*.exe.sig' -o -name '*.AppImage.sig' -o -name 'ShuyoNote_*_web.zip' -o -name 'ShuyoNote_*_android-arm64-release.apk' -o -name 'ShuyoNote_*_android-arm64-release.apk.sha256' \))
           echo "release $TAG -> $found installer(s) attached"
           [ "$found" -gt 0 ] || { echo "no installers found"; exit 1; }
