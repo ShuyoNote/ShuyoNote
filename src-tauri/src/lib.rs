@@ -6,6 +6,7 @@ mod activity;
 // MCP 宿主面那半「本机通道」（方向②：桥 → App，App 当服务端 ✓）—— **默认关** ✓，
 // 详见 `mcp_channel.rs` 头部与判据 `scripts/check-mcp-host-channel.mjs` ✓。
 mod attachments;
+mod attachments_zip;
 mod community;
 mod community_publish;
 mod mcp_channel;
@@ -1232,6 +1233,7 @@ pub fn run() {
             commands::save_page,
   commands::mcp_hidden_spaces_get,
   commands::mcp_hidden_spaces_set,
+  attachments_zip::export_attachments_zip,
   plugins::mcp_download_grant,
   space_import::space_package_import,
             // 冲刺 CRDT S7-2（2026-09-23）：每页 CRDT 状态的读/写（`page_crdt` 表）。

@@ -184,6 +184,8 @@ export function FileManagerView() {
   const [importingDoc, setImportingDoc] = useState(false);
   const [fileQuery, setFileQuery] = useState("");
   const [dragging, setDragging] = useState(false);
+  /** 「下载所选」进行中（打包 zip / 逐个取字节时禁用按钮）。 */
+  const [zipping, setZipping] = useState(false);
   const [moving, setMoving] = useState<AttachmentMeta | null>(null);
   const [versionTarget, setVersionTarget] = useState<AttachmentMeta | null>(null);
   const [progress, setProgress] = useState<{ name: string; percent: number } | null>(null);
@@ -893,6 +895,109 @@ export function FileManagerView() {
     }
   };
 
+  /**
+   * ⭐ 2026-12-04：「下载所选」。
+   *   · 勾 1 个 ⇒ 与单文件「另存为」完全一样（不改习惯）
+   *   · 勾 ≥2 个 ⇒ 打一个 zip（桌面：Rust 写文件；Web：fflate 在浏览器里打）
+   *   · 字节不在本机的先按需取（服务器/对端）；仍取不到的**逐条列出**，⛔ 不静默跳过
+   */
+  const downloadSelected = async () => {
+    const picked = rows.filter((r) => r.kind === "file" && selected.has(r.key)).map((r) => r.file!);
+    if (picked.length === 0) {
+      toast("先勾选要下载的文件", "info");
+      return;
+    }
+    if (picked.length === 1) {
+      await downloadFile(picked[0]);
+      return;
+    }
+    const wsId = useSpaceStore.getState().activeId;
+    if (!wsId) {
+      toast("还没有选择空间", "error");
+      return;
+    }
+    setZipping(true);
+    try {
+      // ① 先把不在本机的字节按需取回来（复用同一套进度事件；失败不阻断，最后统一报）
+      const onDisk = new Set(await api.listAttachmentHashes().catch(() => [] as string[]));
+      for (const f of picked) {
+        if (onDisk.has(f.hash)) continue;
+        try {
+          await api.downloadAttachment(wsId, f.hash);
+        } catch {
+          // 取不到就留给下一步：Rust 会把它列进 missing（⛔ 不在这里静默吞掉）
+        }
+      }
+      const entries = picked.map((f) => ({ hash: f.hash, name: f.name }));
+      const folderName = pages.find((p) => p.id === folderId)?.title ?? "附件";
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const zipName = `${folderName}-${stamp}.zip`;
+
+      if (platform.dialog?.save) {
+        const dest = await platform.dialog.save({ title: "保存为 zip", defaultPath: zipName });
+        if (!dest) return;
+        const res = (await api.exportAttachmentsZip({ wsId, entries, destPath: dest })) as {
+          saved: number;
+          missing: Array<{ name: string; reason: string }>;
+        };
+        const missing = res.missing ?? [];
+        if (missing.length === 0) {
+          toast(`已打包 ${res.saved} 个文件`, "success");
+        } else {
+          const names = missing.map((m) => m.name).slice(0, 3).join("、");
+          toast(
+            `已打包 ${res.saved} 个；${missing.length} 个没取到：${names}${missing.length > 3 ? "…" : ""}（可逐个点行内 ☁ 重试）`,
+            "error",
+          );
+        }
+      } else {
+        // Web：没有文件系统对话框 ⇒ 浏览器里打 zip 再触发下载
+        const { zipSync } = await import("fflate");
+        const { readBlobBytesForRender } = await import("../lib/blobBytesForRender");
+        const bag: Record<string, Uint8Array> = {};
+        const missing: string[] = [];
+        const usedNames = new Set<string>();
+        for (const f of picked) {
+          const bytes = await readBlobBytesForRender(f.hash).catch(() => null);
+          if (!bytes) {
+            missing.push(f.name);
+            continue;
+          }
+          let name = f.name || f.hash.slice(0, 8);
+          let n = 2;
+          while (usedNames.has(name.toLowerCase())) {
+            const dot = name.lastIndexOf(".");
+            name =
+              dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
+            n += 1;
+          }
+          usedNames.add(name.toLowerCase());
+          bag[name] = bytes;
+        }
+        if (Object.keys(bag).length === 0) {
+          toast("选中的文件都取不到字节（同步可能只带来了元数据）", "error");
+          return;
+        }
+        const zipped = zipSync(bag, { level: 6 });
+        const url = URL.createObjectURL(new Blob([zipped], { type: "application/zip" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = zipName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        if (missing.length === 0) toast(`已打包 ${Object.keys(bag).length} 个文件`, "success");
+        else
+          toast(
+            `已打包 ${Object.keys(bag).length} 个；${missing.length} 个没取到：${missing.slice(0, 3).join("、")}`,
+            "error",
+          );
+      }
+    } catch (e) {
+      toast(`下载失败：${e instanceof Error ? e.message : String(e)}`, "error");
+    } finally {
+      setZipping(false);
+    }
+  };
   const restoreVersion = async (sourceId: string) => {
     if (!folderId) return;
     try {
@@ -977,6 +1082,26 @@ export function FileManagerView() {
           <h1 className="file-manager-title">{t("files.title")}</h1>
         </div>
         <div className="file-manager-actions">
+          <button
+            className="fm-btn"
+            onClick={downloadSelected}
+            disabled={zipping || selectedFileIds.length === 0}
+            title={
+              selectedFileIds.length > 1
+                ? "把选中的文件打成一个 zip 保存（字节不在本机的会先自动取回）"
+                : "保存选中的文件"
+            }
+            aria-label="下载所选"
+          >
+            <DownloadIcon className="fm-btn-icon" width={18} height={18} />
+            <span className="fm-btn-text">
+              {zipping
+                ? "正在打包…"
+                : selectedFileIds.length > 1
+                  ? `下载所选 (${selectedFileIds.length})`
+                  : "下载所选"}
+            </span>
+          </button>
           <button
             className="fm-btn fm-btn-danger"
             onClick={batchRemove}
