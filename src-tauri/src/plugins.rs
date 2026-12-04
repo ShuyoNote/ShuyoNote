@@ -2927,9 +2927,16 @@ fn cap_blocks_append(
     } else {
         target_page_or_current(page_id)?
     };
-    let target_title = with_target_space(&space, |c| live_target_in(c, &target))
-        .map(|(t, _)| t)
-        .unwrap_or_else(|_| target.clone());
+    // ⭐ 2026-12-04（真机实测）：**文件夹不是页面**，追加必失败。原来只在 apply 阶段失败
+    //   （写 apply.log，客户端拿不到）⇒ 这里**同步**拒掉，错误当场回给 agent。
+    let (target_title, target_kind) = with_target_space(&space, |c| live_target_in(c, &target))
+        .map(|(t, k)| (t, k))
+        .unwrap_or_else(|_| (target.clone(), String::new()));
+    if target_kind == "folder" {
+        return Err(format!(
+            "bad_args: 「{target_title}」是文件夹，没有正文可追加（要写内容请先建页面，或用 pages.import_markdown）"
+        ));
+    }
     let rev = with_target_space(&space, |c| check_expected_rev_in(c, &target, expected_rev))?;
     let title = RUN_STATE.with(|s| {
         // 顺手把目标页标题查出来给用户看（只读，不改状态）；查不到就用 id。
@@ -4354,6 +4361,14 @@ fn cap_blocks_insert(
             return Err("bad_args: 需要 pageId 或 afterBlockId 之一（至少给一个）".to_string())
         }
     };
+    // ⭐ 2026-12-04：与 blocks.append 同一条 —— 文件夹没有块，插入必失败 ⇒ 同步拒
+    if let Ok((title, kind)) = with_target_space(&space, |c| live_target_in(c, &page)) {
+        if kind == "folder" {
+            return Err(format!(
+                "bad_args: 「{title}」是文件夹，没有正文可插入块（要写内容请先建页面）"
+            ));
+        }
+    }
     let tops = with_target_space(&space, |c| top_blocks_of_in(c, &page))?;
     if let Some(a) = after {
         if !tops.iter().any(|b| b == a) {

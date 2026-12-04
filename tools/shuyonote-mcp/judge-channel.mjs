@@ -207,6 +207,37 @@ try {
   }
 
   await new Promise((r) => fake.close(r));
+
+  // ---------- ⑦ 通道**没开**：tools/list 必须回错误，不许回空清单 ----------
+  //   来由（2026-12-04 真机实测）：回 `{"tools":[]}` 时客户端界面只有"0 个工具"，原因只在 stderr，
+  //   用户分不清"没开通道"与"这应用没工具"。改成 error 后客户端会直接显示这句原因。
+  {
+    const dead = mkdtempSync(join(tmpdir(), "shuyonote-mcp-dead-"));
+    const r = await runBridge({
+      env: {
+        SHUYONOTE_MCP_PORT_FILE: join(dead, "no-such-port"),
+        SHUYONOTE_MCP_TOKEN_FILE: join(dead, "no-such-token"),
+      },
+      lines: [
+        { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "pages_list", arguments: {} } },
+      ],
+      timeoutMs: 8000,
+    });
+    rmSync(dead, { recursive: true, force: true });
+    const byId = new Map(r.parsed.map((p) => [p.value?.id, p.value]));
+    const listErr = String(byId.get(1)?.error?.message || "");
+    ok(
+      listErr.length > 0 && /读不到端口文件|通道|外部 AI 接入/.test(listErr),
+      `通道没开（port 文件不存在）⇒ tools/list 回**错误**（拿到：${listErr.slice(0, 80)}）—— 不许回空清单`,
+    );
+    ok(
+      !byId.get(1)?.result,
+      "同一响应里不许再带 result（空清单 = '这应用没工具'，会误导客户端）",
+    );
+    const callErr = String(byId.get(2)?.error?.message || "");
+    ok(callErr.length > 0, `通道没开时 tools/call 也回错误（拿到：${callErr.slice(0, 60)}）`);
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

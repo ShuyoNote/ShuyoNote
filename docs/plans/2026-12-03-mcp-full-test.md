@@ -256,3 +256,29 @@ SYNC2-TEST-20261109 现在只有 1 个「新建文件夹」（a6b70138…）—�
   · 上次那 4 个「MCP 自动化测试页…」在 11:23 左右被清掉了（不是我删的），回收站里还有
     新页面 / MCP-全量测试-改名后 / U4-FINAL-9（要恢复说一声）
 ```
+
+### 12.5 两条发现已修（2026-12-04 13:0x，真机验收）
+
+**A · 通道不可用时 `tools/list` 回空清单 → 已改成回错误**
+
+```text
+改：两个实现都改了（Rust 桥 = 随包 exe；Node 桥 = 参考实现）
+  · tools/shuyonote-mcp-rust/src/main.rs：Err ⇒ reply_err(-32000, e)（不再 reply_ok({"tools":[]})）
+  · tools/shuyonote-mcp/index.mjs：同一条口径
+  · judge-channel 加 2 条判据（通道没开 ⇒ tools/list 必须 error ＋ 不许同时带 result）⇒ 25 通过 / 0 失败
+  · Rust 桥单测 missing_endpoint_files_still_speak_protocol 按新口径更新 ⇒ 8 passed
+验收（装到 appdata 的那颗 exe，客户端配置里就是它）：
+  {"code":-32000,"message":"通道未开：读不到端口文件（…）—— ShuyoNote 里的「外部 AI 接入」开关是不是没开？"}  ✓
+正常通道下 tools/list 仍 61 条 ✓
+```
+
+**B② · 写目标明显不合法（文件夹）→ 改成同步拒绝**
+
+```text
+改：plugins.rs 的 cap_blocks_append / cap_blocks_insert：目标 kind=="folder" ⇒ 直接 bad_args
+   （以前是"受理 → 异步失败只写 apply.log"，客户端拿不到）
+验收（真机，打到「新建文件夹」）：
+  blocks_append ⇒ bad_args: 「新建文件夹」是文件夹，没有正文可追加（要写内容请先建页面，或用 pages.import_markdown）
+  blocks_insert ⇒ bad_args: 「新建文件夹」是文件夹，没有正文可插入块（要写内容请先建页面）
+B①（把 apply.log 绝对路径带进响应）**未做** —— 现在客户端仍只能靠"稍后重读页面/树"判断；留给下一批。
+```

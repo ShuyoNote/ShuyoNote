@@ -251,9 +251,12 @@ fn handle<W: Write>(msg: &Value, out: &mut W, cfg: &BridgeConfig) {
                 reply_ok(out, &id, json!({"tools": tools}));
             }
             Err(e) => {
-                // 连不上时回空清单 ＋ 原因写 stderr（别假装"有 0 个工具"，也别把错误塞进 result）
-                log(&format!("tools/list：没有工具可列 —— {e}"));
-                reply_ok(out, &id, json!({"tools": []}));
+                // ⭐ 2026-12-04：**回错误**，不回空清单。
+                //   来由（真机实测）：通道没开时回 {"tools":[]} ⇒ 客户端界面就是"0 个工具"，
+                //   原因只在 stderr（多数客户端不展示）⇒ 与"这个应用没有工具"分不清。
+                //   MCP 允许 tools/list 回 error；客户端会把这句原因直接显示给用户。
+                log(&format!("tools/list：通道不可用 —— {e}"));
+                reply_err(out, &id, -32000, e);
             }
         },
         "tools/call" => {
@@ -518,7 +521,14 @@ mod tests {
             &json!({"jsonrpc": "2.0", "id": 6, "method": "tools/list"}),
             &cfg,
         );
-        assert_eq!(out[0]["result"]["tools"], json!([]));
+        // ⭐ 2026-12-04：口径改了 —— 通道没开时 tools/list **回错误**（不再是空清单）。
+        //   理由：空清单在客户端里与"这应用没有工具"分不清，原因只在 stderr 没人看得到。
+        assert_eq!(out[0]["error"]["code"], -32000, "tools/list 应回错误：{out:?}");
+        assert!(
+            out[0]["error"]["message"].as_str().unwrap().contains("通道未开"),
+            "错误里要有可读原因：{out:?}"
+        );
+        assert!(out[0].get("result").is_none(), "不许同时带 result（否则客户端仍会当成空清单）");
         let out = run_one(
             &json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "x"}}),
             &cfg,

@@ -28,7 +28,7 @@
 // 商店里的 `mcp.json` 不许写死用户机器上的绝对路径，而 App 把 port/token 写在**每个用户都不同**的
 // 应用数据目录里 ⇒ 只能由桥按平台约定去算。⛔ 不再要求用户在 MCP 配置里手工填两个路径。
 //   行为：
-//     · 两个文件读不到 ⇒ **不猜**：`tools/list` 回空清单 ＋ `tools/call` 回一条**说清原因**的错误 ✓
+//     · 两个文件读不到 ⇒ **不猜**：`tools/list` 与 `tools/call` 都回一条**说清原因**的错误 ✓
 //       （通道没开 / 路径没给对 —— 都属于"没连上"，不是"有 0 个工具" ✓）；
 //     · 转发用 `Authorization: Bearer <token>` ⇒ 由 **App** 校验 token/Origin/Host ✓（桥不判 ✗）；
 //     · 一切日志走 stderr ✓；stdout 只有协议行 ✓。
@@ -135,9 +135,10 @@ async function handle(msg) {
   if (method === "tools/list") {
     const r = await listTools();
     if (!r.ok) {
-      // ⚠️ 连不上时**回空清单 ＋ 把原因写 stderr** ✓（别假装"有 0 个工具" ✗；也别把错误塞进 result ✗）
-      log("tools/list：没有工具可列 —— " + r.error);
-      reply({ tools: [] });
+      // ⭐ 2026-12-04：**回错误**（不再回空清单）—— 空清单在客户端里与"这应用没有工具"分不清；
+      //   tools/call 早就是这样，两条路现在一致：通道不可用 ⇒ 把原因原样报给客户端。
+      log("tools/list：通道不可用 —— " + r.error);
+      fail(-32000, r.error);
       return;
     }
     log(`tools/list：${r.tools.length} 条（来自 App 的能力注册表 ✓）`);
@@ -201,6 +202,6 @@ function startStdio() {
 // ---------------- ③ 启动 ----------------
 const ep = readEndpoint();
 if (ep.ok) log(`通道已就绪：127.0.0.1:${ep.port}（token 从文件读 ✓，校验由 App 做 ✓）`);
-else log("通道未就绪：" + ep.why + "（stdio 帧仍可用 ✓：tools/list 会回空清单、tools/call 会回原因 ✓）");
+else log("通道未就绪：" + ep.why + "（stdio 帧仍可用 ✓：tools/list 与 tools/call 都会回这条原因 ✓）");
 startStdio();
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
