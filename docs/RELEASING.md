@@ -33,6 +33,36 @@
 **遇到这些情况先停下来问运营**：`shuyo-site` 工作区不干净（可能正在改）；想改官网任意页面；想改 README 的版本号以外对外内容；发版需要立刻对外可见。
 
 
+## ⓪·2 发版 checklist（2.1.18–2.1.20 三轮踩出来的，逐条打勾再收工）
+
+> 来由：2.1.18 / 2.1.19 两次「发了但用户收不到」——GitCode 没发、`latest.json` 没换、Web 版没构建；
+> 2.1.20 时又发现 Windows/Linux 的更新签名没挂到 Release。下面每条都是**真事故**，不是流程洁癖。
+
+**发版前**
+
+- [ ] 提前**通知运营**（发版日 + 版本号 + 类型）：2.1.18/2.1.19 没通知 ⇒ 站点与通道空窗 2 天。
+- [ ] `pnpm check:versions && pnpm check:changelog && node scripts/check-mobile-app-version.mjs` 三绿。
+- [ ] 桌面独发时，CHANGELOG 的「不附带 Android」**写事实**：最后一个 APK 是 **2.1.16**（2.1.17/2.1.18 没有 APK）。
+- [ ] `tag` 要**同时推两个远端**：`git push origin vX.Y.Z && git push github vX.Y.Z`
+      （镜像脚本不推 tag；只推 origin ⇒ GitHub 的 Release 工作流根本不启动）。
+
+**发版后（缺一处就是"看起来没发版"）**
+
+- [ ] GitHub Release 资产齐：安装包 **＋ `.sig`**（`*.exe.sig` / `*.AppImage.sig` / `*.app.tar.gz.sig`）＋（需要时）`web.zip`。
+      2.1.20 之前 `release.yml` 的上传选择器漏了 exe/AppImage 的 `.sig` ⇒ 已修（见 `.github/workflows/release.yml` 的 `find` 那行）。
+- [ ] **GitCode 也发一份**（应用内「检查更新」读的是它）：`vX.Y.Z` release ＋ 同样的安装包/签名/web.zip。
+- [ ] `https://shuyo.cn/app/latest.json` 与 `version.json` 都已换成新版本（**两个都要换**；只换一个 = 通道与页面打架）。
+      清单生成口径：`node scripts/release.mjs` 或按 `_tmp/deliver/latest-<版本>` 那套手工生成，**每平台 signature 不许空**。
+- [ ] `node scripts/check-release-state.mjs --version X.Y.Z --desktop-only` ⇒ 必须**全绿**
+      （它会点名"哪个渠道还是旧版本"；允许的失败项必须写进 ops 文档，不许口头放过）。
+- [ ] Web 版：`web.zip` 与 `/app/` 的构建**版本号一致**（不一致 ⇒ 永久提示"发现新版本"，2.1.16 事故）。
+      现在 `release.yml` 有 `web` job 会自动产出 `ShuyoNote_<版本>_web.zip`。
+
+**收尾**
+
+- [ ] 发版记录入库：`docs/plans/<日期>-<版本>-ops-publish.md`（资产清单 + 签名来源 + 已知缺口 + 回滚命令）。
+- [ ] 文档类提交**落在 dev**（落 main 会撞 `check-main-only-commits`："只活在发布线上"）。
+
 ## ① 更新 CHANGELOG
 用脚本在顶部插入新版本段（**自动保留所有旧段头**）：
 ```bash
