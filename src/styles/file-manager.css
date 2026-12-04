@@ -1774,6 +1774,8 @@
 .fm-btn-icon { display: block; width: 18px; height: 18px; }
 /* 没选中 = 不能被删，那这个按钮就不该在场（row 上的勾选仍然照常工作）。 */
   .fm-btn-danger:disabled { display: none; }
+/* 「下载所选」同理：没勾文件时它没有任何可做的事，窄屏上不该占那 44px（否则操作行换行）。 */
+  .fm-btn-download:disabled { display: none; }
 .fm-size-slider { display: none; }
 .fm-view-toggle { padding: 0; gap: 0; background: transparent; border-color: transparent; }
 .fm-view-btn { width: 44px; height: 44px; }
