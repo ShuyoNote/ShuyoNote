@@ -1,6 +1,7 @@
 # 阶段 1（块级 LWW ＋ 冲突提示）的**前置问题**：每块的"最后修改"从哪来？（2026-09-19）
 
 > 状态：**已定（2026-09-20 所有者拍板：三条按建议执行，见 §6）—— 阶段 1 开工；第一切片（纯函数）已落地（2026-09-22，见 §8）。** 上位：[全量 CRDT 冲刺计划](2026-09-18-crdt-full-migration-plan.md) §3 阶段 1。
+> 证据：`2026-09-18-crdt-full-migration-plan.md`、`2026-09-18-crdt-block-id-ownership.md`、`../../scripts/verify-two-device-sync.mjs`（2026-12-05 补：按状态行里已有的链接核到，路径均真实存在）
 > 起因：阶段 0 的接口收口已经把"怎么合"收进了一处（`doc_content::merge` ↔ `docContent.shouldTakeRemote`），
 > 计划里写着"阶段 1 把它换成块级 LWW，调用方一行不改"。**但那个函数今天是纯函数**：
 > 它的全部输入是 `(local.syncSeq, local.dirty, remoteSeq)` —— 里面**没有任何块的信息**。

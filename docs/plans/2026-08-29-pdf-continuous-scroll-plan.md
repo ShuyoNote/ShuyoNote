@@ -3,6 +3,7 @@
 > 一句话：**把 PDF 阅读器从"单页翻页"升级为"整篇纵向连续滚动"——一次把整篇文档的页块纵向堆叠，只挂载视口 ± 1 页缓冲的页块（虚拟化），其余页只占位、不渲染，保持整段可滚且不叠盖。批注随页块走：每个可见页块仍是自包含的 `PdfAnnotationCanvas`（工具条/撤销/选中/批注都在块内）。**
 >
 > 状态：**已实现**（工作区 3 改 + 1 新增 `src/lib/pdfLayout.ts`）。验证：`tsc` / `smoke`（309 = 300 + 9 布局）/ `pnpm build` 全绿。
+> 证据：`../../src/lib/pdfLayout.ts`、`2026-08-27-pdf-annotation-plan.md`、`2026-08-28-pdf-render-engine-mupdfjs-vs-pdfjs.md`（2026-12-05 补：按文档点名的路径核到，路径均真实存在）
 >
 > 关联：`docs/plans/2026-08-27-pdf-annotation-plan.md`（M24 母方案）、`docs/plans/2026-08-28-pdf-render-engine-mupdfjs-vs-pdfjs.md`、`src/components/PdfReader.tsx`、`src/components/PdfAnnotationCanvas.tsx`、`src/lib/pdfLayout.ts`、`src/App.css`。
 

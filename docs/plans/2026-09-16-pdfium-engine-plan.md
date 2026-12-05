@@ -1,6 +1,7 @@
 # PDFium 替换 MuPDF（桌面光栅化）· 落地方案（已开工）
 
 > 状态：**已拍板（2026-09-16）：开工。** 本文件是可执行的落地设计。
+> 证据：`2026-09-16-sm-crypto-and-pdfium-plan.md`、`../../scripts/fetch-pdfium.mjs`、`../../scripts/fetch-pdfium.mjs`（2026-12-05 补：按状态行里已有的链接核到，路径均真实存在）
 > 动机：**闭源商业授权版的许可干净** —— 客户端当前是 AGPL-3.0，与 MuPDF（同为 AGPL 系）本来就兼容；只有要做**闭源授权版**时才必须换掉 MuPDF（或买 Artifex 商业授权）。
 > 上位决策文档：[国密 + PDFium 方案](2026-09-16-sm-crypto-and-pdfium-plan.md)。国密侧见 [国密全链路落地方案](2026-09-16-sm-crypto-full-plan.md)。
 
