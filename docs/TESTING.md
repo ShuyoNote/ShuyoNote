@@ -7,7 +7,7 @@
 
 > **体检（与门禁分开）**：`pnpm health` 查的是**这台机器上的真实数据与真实通道** ——
 > 空间库完整性（加密库按设计打不开，记为跳过）、附件登记、发版通道三处版本、日志异常计数。
-> 三档：`pnpm health`（约 40 秒）/ `pnpm health:fast`（加默认门禁）/ `pnpm health:full`（加 browser + mobile）。
+> 四档：`pnpm health`（约 40 秒）/ `pnpm health:fast`（加默认门禁）/ `pnpm health:full`（加 browser + mobile）。
 > 报告在 `_tmp/doctor/<时间戳>/`；**跳过 ≠ 通过**，末行会单独列"这次没查过什么"。
 
 ## 为什么有这份文档

@@ -192,6 +192,15 @@ async function probeChannels() {
   }
 }
 
+// ─────────────────────────── L4 用户旅程（--journey / --full 才跑） ───────────────────────────
+function probeJourney() {
+  const r = spawnSync(process.execPath, ["scripts/doctor-journey.mjs"], { cwd: ROOT, encoding: "utf8", timeout: 120000 });
+  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  for (const l of out.split(/\r?\n/).filter((x) => x.includes("[旅程]"))) console.log("   " + l.trim());
+  const tail = out.split(/\r?\n/).reverse().find((l) => /旅程读数/.test(l)) ?? "";
+  rec("旅程", "用户旅程（MCP 当手，零副作用）", r.status === 0 ? "ok" : r.status === 2 ? "skip" : "bad", (tail || `exit=${r.status}`).trim());
+}
+
 // ─────────────────────────── L0 门禁（--fast / --full 才跑） ───────────────────────────
 function probeGates(groups) {
   const args = ["scripts/test-report.mjs", "--group", groups.join(",")];
@@ -213,6 +222,7 @@ probeDatabases();
 await probeChannels();
 probeLogs();
 if (FAST || FULL) probeGates(["contract", "smoke", "sync", "plugin"]);
+if (FULL || process.argv.includes("--journey")) probeJourney();
 if (FULL) probeGates(["browser", "mobile"]);
 
 // 报告

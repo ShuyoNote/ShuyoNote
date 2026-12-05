@@ -84,7 +84,8 @@
     "check:pdf-raster-web": "node scripts/check-pdf-raster-web.mjs",
     "health": "node scripts/doctor.mjs --quick",
     "health:fast": "node scripts/doctor.mjs --fast",
-    "health:full": "node scripts/doctor.mjs --full"
+    "health:full": "node scripts/doctor.mjs --full",
+    "health:journey": "node scripts/doctor.mjs --journey"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
