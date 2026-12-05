@@ -1,6 +1,6 @@
 # F3-b 带宽自适应（第一刀）—— 用 `[sync-metrics] bytes=` 决定公告扇出档位
 
-状态：**真机读数齐全：大包 ⇒ every 8→8→4→4→4→4→4→2，广播/回环不变，~80s 回最低档；仍默认关、不启用（待 owner 拍是否开）**
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：`src-tauri/src/lan_bw.rs`（纯函数 ＋ 9 条单测，含源码级接线判据、"6 MiB 附件 ⇒ 8 档"与"累加"两条）｜`src-tauri/src/lan_state.rs`｜`src-tauri/src/mesh.rs`｜`src-tauri/src/sync.rs`｜`src-tauri/src/lan.rs`（`every=` 读数）｜真机读数见 §4.1 ⑥⑦
 上位：[2.x 快速路线](2026-11-22-sync2x-fast-roadmap.md) §2 W4 ｜ [需求 §13.3](2026-11-08-personal-sync-2.0-requirements.md) ｜ 同族：[F3-a 扇出节流](../../src-tauri/src/lan_fanout.rs)
 

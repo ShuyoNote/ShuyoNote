@@ -32,7 +32,15 @@ export const GATES = [
       "而症状**完全静默**（只有一行「数据库 5 秒内没就绪」）。本门禁把这段接线（＋ systemd 单元四要素、" +
       "保留分层常量）变成静态判据：⭐ 少了任何一处都当场红 ✓，不必等到「真跑一次发现没包」✓",
   },
-  { id: "check-versions", group: "contract", label: "版本号一致性", cmd: "node scripts/check-versions.mjs" },
+  {
+    id: "check-versions",
+    group: "contract",
+    label: "版本号一致性",
+    cmd: "node scripts/check-versions.mjs",
+    incident:
+      "版本号散在 6 处（package.json / Cargo.toml / tauri.conf.json / 两处 README / CHANGELOG），只靠人记必然漏一处" +
+      " ⇒ 用户看到的版本号与安装包对不上。本门禁把 6 处比对变成 1 秒的判定。",
+  },
   {
     id: "check-changelog-version-parity",
     group: "contract",
@@ -42,7 +50,15 @@ export const GATES = [
       "2026-09-20：一笔提交只把 CHANGELOG 顶部那节写成 1.91.10（没动三个版本文件）⇒ dev 上 `check-versions` 红，" +
       "而它只能说「当前内容不一致」、说不出是哪一笔；本门禁补「哪一笔」，并显式处理 merge（`-m --first-parent`）",
   },
-  { id: "check-changelog", group: "contract", label: "CHANGELOG 结构", cmd: "node scripts/check-changelog.mjs" },
+  {
+    id: "check-changelog",
+    group: "contract",
+    label: "CHANGELOG 结构",
+    cmd: "node scripts/check-changelog.mjs",
+    incident:
+      "CHANGELOG 真实出过两次：① `## [1.66.0]` 出现两段（f9e07e2 补写 1.67.0 时多插了一个段头，正文与 1.67.0 逐字重复），" +
+      "而 check-versions 只看第一个段头；② 段头顺序写反。两者都不会让任何测试变红，只会让发版说明变成假话。",
+  },
   {
     id: "check-changelog-numbers",
     group: "contract",
@@ -89,8 +105,24 @@ export const GATES = [
       "merge 则要求除第一父外的父都能从 dev 走到（实测那三笔合并的第二父都在 dev 里 ⇒ 不是开后门）。",
     registered: "2026-09-25",
   },
-  { id: "check-web-commands", group: "contract", label: "命令契约（web/桌面两侧）", cmd: "node scripts/check-web-commands.mjs" },
-  { id: "check-capabilities", group: "contract", label: "能力注册表", cmd: "node scripts/check-capabilities.mjs" },
+  {
+    id: "check-web-commands",
+    group: "contract",
+    label: "命令契约（web/桌面两侧）",
+    cmd: "node scripts/check-web-commands.mjs",
+    incident:
+      "2026-09 漏掉过 approve_plugin：前端有契约、有 API、有按钮（插件被暂停后点「恢复」），而桌面 Rust 侧根本没注册这个命令" +
+      " ⇒ 用户点下去才炸。本门禁查三个方向，第三个方向（CommandMap 有的，桌面必须注册）就是它。",
+  },
+  {
+    id: "check-capabilities",
+    group: "contract",
+    label: "能力注册表",
+    cmd: "node scripts/check-capabilities.mjs",
+    incident:
+      "能力注册表是 MCP/插件面的单一真源，但生成物（capabilities_gen.rs / *.meta.ts）与源（capabilities.json）会「改了源忘了生成」" +
+      " ⇒ 桌面端与 Web 端看到的能力清单不一致，而两边都编译通过、测试全绿。",
+  },
   {
     id: "check-crdt-snapshot-contract",
     group: "contract",
@@ -103,7 +135,15 @@ export const GATES = [
       + "② 先退役旧 blob、后落快照 ⇒ 不可逆丢数据；③ snapshotSeq 由必填变可选 ⇒ 退役范围不明（静默丢数据）。"
       + "本门禁把这三条钉在代码里：服务端实现时**契约先红再绿** ✓",
   },
-  { id: "check-doc-links", group: "contract", label: "文档相对链接", cmd: "node scripts/check-doc-links.mjs" },
+  {
+    id: "check-doc-links",
+    group: "contract",
+    label: "文档相对链接",
+    cmd: "node scripts/check-doc-links.mjs",
+    incident:
+      "docs/plans/*.md 里长期存在「按自己在 docs/ 根目录」写的链接 ⇒ 全是死链，而 markdown 不会报错。" +
+      " 2026-09-28 前只认 .md 链接，图片链接完全无人看管。",
+  },
   {
     id: "check-decision-ids",
     group: "contract",
@@ -736,12 +776,22 @@ export const GATES = [
   },
 
   // ---- smoke ----
-  { id: "tsc", group: "smoke", label: "类型检查（tsc --noEmit）", cmd: "pnpm exec tsc --noEmit" },
+  {
+    id: "tsc",
+    group: "smoke",
+    label: "类型检查（tsc --noEmit）",
+    cmd: "pnpm exec tsc --noEmit",
+    incident:
+      "类型是这两年最便宜的一道网：AI 改动的接口漂移（字段改名 / 可选变必填 / 返回形状变了）几乎都由 tsc 先抓住，" +
+      "而不是等用户点到那屏。",
+  },
   {
     id: "vitest",
     group: "smoke",
     label: "单元测试（vitest）",
     cmd: "pnpm exec vitest run --reporter=json --outputFile={tmp}/vitest.json",
+    incident:
+      "3585 条单测是「改一处坏三处」的主要拦网。它挡的不是某个具体事故，而是**每天**：AI 与人都爱改共用函数，没有这层，破坏会一路漂到真机验收。",
     counters: "vitest",
     baseline: true,
     // ⭐ 2026-10-06（owner 拍板：「标成允许重试一次」✓）：**满载时偶发的"收集失败"** ——
@@ -770,16 +820,34 @@ export const GATES = [
     group: "sync",
     label: "同步一致性（两设备并发，真实 applyChange + 真实 sql.js）",
     cmd: "node scripts/verify-two-device-sync.mjs",
+    incident:
+      "v1.84.3 的 seq-LWW + dirty 优先本地是承重行为：两设备同页并发改**不同块**要都保留、改**同一块**要按 seq 定序。它一旦退化，用户看到的是「我写的东西不见了」，而单测覆盖不到真实 applyChange 路径 ⇒ 只能用真 sql.js 跑场景 A–H。"
   },
 
   // ---- plugin ----
-  { id: "examples-tsc", group: "plugin", label: "示例插件类型检查", cmd: "pnpm exec tsc -p examples/plugins" },
-  { id: "plugin-cli-validate", group: "plugin", label: "作者 CLI 校验示例插件", runner: "plugin-cli" },
+  {
+    id: "examples-tsc",
+    group: "plugin",
+    label: "示例插件类型检查",
+    cmd: "pnpm exec tsc -p examples/plugins",
+    incident:
+      "示例插件是作者文档的可执行副本：它一旦类型不过，作者照着文档写就编译不过，而仓库自己的构建照样绿（示例不参与主构建）。",
+  },
+  {
+    id: "plugin-cli-validate",
+    group: "plugin",
+    label: "作者 CLI 校验示例插件",
+    runner: "plugin-cli",
+    incident:
+      "作者 CLI 与示例插件必须能一起跑通：CLI 改了参数名 / 输出形状而示例没跟上时，作者第一步就卡住，而主仓测试全绿。",
+  },
   {
     id: "plugin-new-smoke",
     group: "plugin",
     label: "脚手架冒烟（生成的起点当场能过 CLI）",
     cmd: "node scripts/plugin-new.mjs ci-smoke-plugin {tmp}/plugin-new-smoke",
+    incident:
+      "示例插件是作者文档的可执行副本：它一旦类型不过，作者照着文档写就编译不过，而仓库自己的构建照样绿（示例不参与主构建）。",
   },
 
   // ---- browser（真实 Chromium）----
@@ -844,11 +912,41 @@ export const GATES = [
   // browser / mobile 这两组要真实 Chromium（+ dev server），是仓库里唯一有 flake 风险的档。
   // 标记 `flaky: true` **不是**允许它们随便红：只有显式 `--retry N` 时才重试，
   // 且重试一定写进报告（"靠重试才通过"会单独列一节）。CI 默认 0 次重试——flake 要吵出来。
-  { id: "mobile-layout", group: "mobile", label: "移动端布局验收（真实 Chromium）", cmd: "node scripts/verify-mobile-layout.mjs", baseline: true, counters: "auto", flaky: true },
-  { id: "mobile-overlays", group: "mobile", label: "浮层 / 弹窗验收（真实 Chromium）", cmd: "node scripts/verify-mobile-overlays.mjs", baseline: true, counters: "auto", flaky: true },
+  {
+    id: "mobile-layout",
+    group: "mobile",
+    label: "移动端布局验收（真实 Chromium）",
+    cmd: "node scripts/verify-mobile-layout.mjs",
+    baseline: true,
+    counters: "auto",
+    flaky: true,
+    incident:
+      "移动端侧栏行为藏在「CSS 层叠 + matchMedia + z-index + localStorage」交叉处，单测覆盖不到且**失败全是静默的**（点不到、被遮住、收起来找不回）—— 只能用真实 Chromium 量。",
+  },
+  {
+    id: "mobile-overlays",
+    group: "mobile",
+    label: "浮层 / 弹窗验收（真实 Chromium）",
+    cmd: "node scripts/verify-mobile-overlays.mjs",
+    baseline: true,
+    counters: "auto",
+    flaky: true,
+    incident:
+      "移动端浮层三个根因全是「功能直接不可用且不报错」：被键盘顶出视口、滚不动、命中区小于 44px。只能用真实 Chromium 在两个手机视口上逐层量。",
+  },
   // 主区里的**整视图**（笔记/看板/关系图/文件/数据库 8 模式 + 属性表 + 小控件 + PDF 阅读器真 DOM）。
   // 2026-09-22 补进注册表：它此前只挂在 package.json（`test:mobile-views`），`pnpm verify` 跑不到它。
-  { id: "mobile-views", group: "mobile", label: "主视图移动端验收（真实 Chromium）", cmd: "node scripts/verify-mobile-views.mjs", baseline: true, counters: "auto", flaky: true },
+  {
+    id: "mobile-views",
+    group: "mobile",
+    label: "主视图移动端验收（真实 Chromium）",
+    cmd: "node scripts/verify-mobile-views.mjs",
+    baseline: true,
+    counters: "auto",
+    flaky: true,
+    incident:
+      "主视图（笔记/看板/关系图/文件/数据库）在手机视口下面临「越界点不到 / 命中区点不中 / 控制带占版面」三类静默坏法 —— 2026-12 就因操作栏多一个按钮换行，把文件视图头部从 84px 顶到 117px（CI 抓到）。",
+  },
 
   // ---- rust ----
   // 读数（`counters: "cargo"`）**已在 Linux 侧实测并入** tests/baseline.json：
@@ -863,6 +961,8 @@ export const GATES = [
     group: "rust",
     label: "Rust 单测 + 集成测试（cargo test）",
     cmd: "cargo test --manifest-path src-tauri/Cargo.toml",
+    incident:
+      "Rust 侧 1600+ 条测试覆盖宿主子进程、插件沙箱、备份恢复、CRDT 合并等只有真进程才暴露的行为；这一层红了通常意味着用户能直接感知的坏事（打不开库、备份坏了）。",
     counters: "cargo",
     baseline: true,
   },
@@ -1003,6 +1103,8 @@ export const GATES = [
     group: "artifact",
     label: "外部索引：应用真解析器验收",
     cmd: "cargo test --manifest-path src-tauri/Cargo.toml --lib external_index -- --ignored --nocapture",
+    incident:
+      "外部索引测试要真读写用户形态的库文件，平时不跑（慢且要环境）；但「外部改动后索引能否重建」不验，就会在用户那边表现为搜不到刚写的内容。",
     requiresEnv: ["SHUYONOTE_INDEX_FIXTURE", "SHUYONOTE_INDEX_APP_VERSION"],
   },
   {

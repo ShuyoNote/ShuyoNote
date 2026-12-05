@@ -5,7 +5,7 @@
 
 ## 1. 规则（回归门禁），按不变量归纲
 
-共 **89** 条；带「来由」**73** 条；能归到不变量的 **28** 条（28 个不变量）。
+共 **89** 条；带「来由」**89** 条；能归到不变量的 **28** 条（28 个不变量）。
 
 | 不变量 | 门禁数 |
 | :-- | --: |
@@ -41,16 +41,16 @@
 | 门禁 | 组 | 不变量 | 守什么 | 来由（事故/决定） |
 | :-- | :-- | :-- | :-- | :-- |
 | `check-headless-backup` | contract | — | 无头备份（--backup-once）的接线还在不在 | 2026-10-09：自动备份 P3 的「无头」接线**接上了却出不了包** —— `main.rs` 分流 ✓、`lib.rs` 入口 ✓、编译过 ✓、进程自… |
-| `check-versions` | contract | INV-RELEASE-version-consistency | 版本号一致性 | **（缺）** |
+| `check-versions` | contract | INV-RELEASE-version-consistency | 版本号一致性 | 版本号散在 6 处（package.json / Cargo.toml / tauri.conf.json / 两处 README / CHANGELOG），只… |
 | `check-changelog-version-parity` | contract | INV-RELEASE-version-parity | CHANGELOG 已发布标题与版本文件同改 | 2026-09-20：一笔提交只把 CHANGELOG 顶部那节写成 1.91.10（没动三个版本文件）⇒ dev 上 `check-versions` 红，而… |
-| `check-changelog` | contract | INV-CHANGELOG-structure | CHANGELOG 结构 | **（缺）** |
+| `check-changelog` | contract | INV-CHANGELOG-structure | CHANGELOG 结构 | CHANGELOG 真实出过两次：① `## [1.66.0]` 出现两段（f9e07e2 补写 1.67.0 时多插了一个段头，正文与 1.67.0 逐字重复… |
 | `check-changelog-numbers` | contract | INV-CHANGELOG-gate-numbers | CHANGELOG 门禁数字（与基线一致） | 发版说明里的断言数一直靠人从终端抄：抄错了下一次改动后就成假话，而散文不参与构建，没人会发现 |
 | `check-changelog-tags` | contract | INV-RELEASE-tag-tree | 每个 tag 的树自带本版台账段头 | 2026-08-31 一天里连发 7 个 tag（`v1.64.10` … `v1.64.16`），而**每一个的树顶格都还停在 `1.64.10`**（`v1… |
 | `check-main-only-commits` | contract | INV-BRANCH-release-line | 发布线独占提交（漏在 main 上的开发改动） | 2026-09-25：`dev` 与 `origin/main` 分叉（dev 独有 208 笔、main 独有 7 笔），那 7 笔里**三笔带着开发线没有的… |
-| `check-web-commands` | contract | INV-IPC-web-commands | 命令契约（web/桌面两侧） | **（缺）** |
-| `check-capabilities` | contract | INV-PLUGIN-capabilities-parity | 能力注册表 | **（缺）** |
+| `check-web-commands` | contract | INV-IPC-web-commands | 命令契约（web/桌面两侧） | 2026-09 漏掉过 approve_plugin：前端有契约、有 API、有按钮（插件被暂停后点「恢复」），而桌面 Rust 侧根本没注册这个命令 ⇒ 用户… |
+| `check-capabilities` | contract | INV-PLUGIN-capabilities-parity | 能力注册表 | 能力注册表是 MCP/插件面的单一真源，但生成物（capabilities_gen.rs / *.meta.ts）与源（capabilities.json）会「… |
 | `check-crdt-snapshot-contract` | contract | — | CRDT 加密快照的服务端接口契约（三条路由 ＋ 承重规则不许退化） | 2026-09-29 CRDT 盘点：E2EE 加密快照的协议可行性已验（尖刺 13/0），但服务端接口那一半只有散文施工单 ✗，而实现落在另一个仓 ⇒ 契约一… |
-| `check-doc-links` | contract | INV-DOC-links-and-index | 文档相对链接 | **（缺）** |
+| `check-doc-links` | contract | INV-DOC-links-and-index | 文档相对链接 | docs/plans/*.md 里长期存在「按自己在 docs/ 根目录」写的链接 ⇒ 全是死链，而 markdown 不会报错。 2026-09-28 前只认… |
 | `check-decision-ids` | contract | — | 决策编号（决策引用必须是 DEC-<n>，不许与需求的 D1–D4 撞车） | 2026-09-30：一次**独立**的可行性核验把【需求的 D1–D4（交付与部署：可自建／零依赖／AGPL／不许内嵌）】当成了待拍清单里的决策项 ⇒ **漏… |
 | `check-web-deploy` | deploy | — | Web 版线上自检（GitHub Pages ＋ 国内主站：版本号与资源可达性） | 2026-09-29 实测：它此前**只挂在 package.json 的 check:web-deploy 上**——gates.mjs 没注册、CI 工作流… |
 | `check-ontology-generated` | contract | INV-KB-ontology-generated | 本体表与能力注册表一致（生成物不许手改） | 2026-09-28：MCP 规格把 `isWrite: true` 当判据（**该字段在 capabilities.json 里出现 0 次** ✗；真实字段… |
@@ -102,22 +102,22 @@
 | `check-plan-status` | contract | — | 方案状态位与完成的证据（每篇 plan 头部要有 `状态：`；报完成必须带可核证据；只减不增） | 2026-09-27 给 `docs/plans/`（91 篇）做状态盘点时实测：**「写状态」这件事是 `2026-08-24` 才成为习惯的** —— 08… |
 | `check-store-subscriptions` | contract | — | Zustand 订阅粒度（组件不许整店订阅；只减不增） | 2026-09-25 复核技术选型评估里「Zustand 在多空间/多视图的规模下需警惕隐式依赖导致的重渲染」这一条时实测：213 个 store 调用点里 *… |
 | `check-dead-code-receipts` | contract | INV-RUST-deadcode-receipts | 死代码收据（`allow(dead_code)` 必须带日期 ＋ 删除条件） | 2026-09-25 给「清掉编译器报的死代码」收尾时做了一轮全仓稽查，发现的不是「有几个警告要修」，而是**这一整类东西没人管**（`allow(dead_c… |
-| `tsc` | smoke | — | 类型检查（tsc --noEmit） | **（缺）** |
-| `vitest` | smoke | — | 单元测试（vitest） | **（缺）** |
+| `tsc` | smoke | — | 类型检查（tsc --noEmit） | 类型是这两年最便宜的一道网：AI 改动的接口漂移（字段改名 / 可选变必填 / 返回形状变了）几乎都由 tsc 先抓住，而不是等用户点到那屏。 |
+| `vitest` | smoke | — | 单元测试（vitest） | 3585 条单测是「改一处坏三处」的主要拦网。它挡的不是某个具体事故，而是**每天**：AI 与人都爱改共用函数，没有这层，破坏会一路漂到真机验收。 |
 | `smoke-web` | smoke | — | 冒烟测试（web 平台行为的事实标准） | 曾因一处无守卫的 localStorage 访问整套崩掉，而**没有任何自动化在跑它**，长期无人察觉 |
-| `two-device-sync` | sync | — | 同步一致性（两设备并发，真实 applyChange + 真实 sql.js） | **（缺）** |
-| `examples-tsc` | plugin | — | 示例插件类型检查 | **（缺）** |
-| `plugin-cli-validate` | plugin | — | 作者 CLI 校验示例插件 | **（缺）** |
-| `plugin-new-smoke` | plugin | — | 脚手架冒烟（生成的起点当场能过 CLI） | **（缺）** |
+| `two-device-sync` | sync | — | 同步一致性（两设备并发，真实 applyChange + 真实 sql.js） | v1.84.3 的 seq-LWW + dirty 优先本地是承重行为：两设备同页并发改**不同块**要都保留、改**同一块**要按 seq 定序。它一旦退化，… |
+| `examples-tsc` | plugin | — | 示例插件类型检查 | 示例插件是作者文档的可执行副本：它一旦类型不过，作者照着文档写就编译不过，而仓库自己的构建照样绿（示例不参与主构建）。 |
+| `plugin-cli-validate` | plugin | — | 作者 CLI 校验示例插件 | 作者 CLI 与示例插件必须能一起跑通：CLI 改了参数名 / 输出形状而示例没跟上时，作者第一步就卡住，而主仓测试全绿。 |
+| `plugin-new-smoke` | plugin | — | 脚手架冒烟（生成的起点当场能过 CLI） | 示例插件是作者文档的可执行副本：它一旦类型不过，作者照着文档写就编译不过，而仓库自己的构建照样绿（示例不参与主构建）。 |
 | `check-pdf-reload` | browser | — | PDF 重复加载验收（真实 Chromium + 真实引擎） | React StrictMode 让加载 effect 跑两遍，第二次交出已 detach 的 buffer ⇒ 单测摸不到 |
 | `check-panel-layout` | browser | — | 面板布局几何（真实 Chromium） | '文字被挤成一条竖柱'这类：happy-dom 不做布局、类型检查看不见，只有打开看一眼才发现 |
 | `check-web-build` | browser | — | Web 构建产物自检（真实 Chromium） | v1.84.1：按静态引用过滤删旧文件，把 sql.js wasm / pdf worker 删了 ⇒ 页面照开、DB 初始化失败 |
 | `check-editor-table-gesture` | browser | — | 表格拖选不报 Lexical #335（真实 Chromium ＋ 真指针） | 表格里拖选单元格就报 `Lexical error #335`（`tableObserver not found for tableKey`）—— owner … |
 | `check-codeblock-gutter` | browser | — | 代码块行号走原生 data-gutter（真实 Chromium ＋ 真构建） | 代码块行号只能靠 JS 覆盖层算几何（2026-12-03 实测 `data-gutter` 为 null）—— 子类收不到原生 gutter 监听；升级后若补… |
-| `mobile-layout` | mobile | — | 移动端布局验收（真实 Chromium） | **（缺）** |
-| `mobile-overlays` | mobile | — | 浮层 / 弹窗验收（真实 Chromium） | **（缺）** |
-| `mobile-views` | mobile | — | 主视图移动端验收（真实 Chromium） | **（缺）** |
-| `rust-test` | rust | — | Rust 单测 + 集成测试（cargo test） | **（缺）** |
+| `mobile-layout` | mobile | — | 移动端布局验收（真实 Chromium） | 移动端侧栏行为藏在「CSS 层叠 + matchMedia + z-index + localStorage」交叉处，单测覆盖不到且**失败全是静默的**（点不… |
+| `mobile-overlays` | mobile | — | 浮层 / 弹窗验收（真实 Chromium） | 移动端浮层三个根因全是「功能直接不可用且不报错」：被键盘顶出视口、滚不动、命中区小于 44px。只能用真实 Chromium 在两个手机视口上逐层量。 |
+| `mobile-views` | mobile | — | 主视图移动端验收（真实 Chromium） | 主视图（笔记/看板/关系图/文件/数据库）在手机视口下面临「越界点不到 / 命中区点不中 / 控制带占版面」三类静默坏法 —— 2026-12 就因操作栏多一个… |
+| `rust-test` | rust | — | Rust 单测 + 集成测试（cargo test） | Rust 侧 1600+ 条测试覆盖宿主子进程、插件沙箱、备份恢复、CRDT 合并等只有真进程才暴露的行为；这一层红了通常意味着用户能直接感知的坏事（打不开库、… |
 | `check-rustfmt` | rust | — | Rust 格式（cargo fmt --check，2 个登记例外） | 2026-10-29（owner 拍「给 CI 加上 fmt 步骤」）：全仓 `cargo fmt` 之后**没有任何门禁守着 Rust 格式** —— rus… |
 | `rust-plugins-alone` | rust | — | 插件测试必须能单独跑 | 2026-09-13：某测试依赖进程级 APP_DATA_DIR ⇒ 单跑必红、全量反而绿，改一行只跑一条时极易误判 |
 | `gm-conformance` | rust | — | 国密对拍（GM/T 标准向量 ＋ RustCrypto↔Tongsuo 双向） | 国密这条线**同时保两份 SM4 实现**（应用层 RustCrypto / 库级 Tongsuo，见方案 §0-F）——两份漂移的后果是「跨设备读不出对方的数… |
@@ -126,11 +126,9 @@
 | `gm-registry-clean` | rust | INV-SM-registry-clean | 共享 registry 没留国密补丁（默认构建别被它悄悄改掉） | 2026-09-22（AMD 侧报的，方案 §五「macOS-only 风险：补丁留在共享 registry 上」）：补丁打在**全机共享**的 `libsql… |
 | `check-crypto-backend` | rust | — | SQLCipher 的加密后端与声明一致（构建期实查，不是看环境变量） | 2026-09-19（本门禁作者本人踩的）：按方案 §3 第 5 条设了 OPENSSL_DIR=<Tongsuo> 跑 cargo test —— 编译通过、… |
 | `check-sys-deps-linux` | rust | — | 构建期系统依赖（dpkg 实查，与本组 CI job 的 apt 配方同源） | 2026-09-17：发布机把 libssl-dev 当「客户端专用」清掉 ⇒ openssl-sys 构建失败。判据不是「表里写了什么」，而是「CI 配方装的… |
-| `external-index` | artifact | — | 外部索引：应用真解析器验收 | **（缺）** |
+| `external-index` | artifact | — | 外部索引：应用真解析器验收 | 外部索引测试要真读写用户形态的库文件，平时不跑（慢且要环境）；但「外部改动后索引能否重建」不验，就会在用户那边表现为搜不到刚写的内容。 |
 | `external-package` | artifact | — | 外部插件包：应用真校验器验收 | 打包从命令行 zip 换成库后字节布局变了：签名验过但解不开，只有装的时候才炸 |
 | `plugin-fragment-no-zip` | artifact | — | 打包工具不许依赖系统 zip | 曾经的 grep 门禁只写在 Linux CI 的 run 里；Windows 上没有命令行 zip，那边 `pnpm test` 红过三条 |
-
-> ⚠️ 缺来由的 16 条：`check-versions`、`check-changelog`、`check-web-commands`、`check-capabilities`、`check-doc-links`、`tsc`、`vitest`、`two-device-sync`、`examples-tsc`、`plugin-cli-validate`、`plugin-new-smoke`、`mobile-layout`、`mobile-overlays`、`mobile-views`、`rust-test`、`external-index`
 
 ## 2. 方案（`docs/plans/`）
 
@@ -138,39 +136,27 @@
 
 | 状态 | 篇数 |
 | :-- | --: |
-| 进行中 | 42 |
+| 归档 | 67 |
 | **已收口** | 28 |
+| 进行中 | 28 |
 | **规划 | 7 |
 | 已完成 | 6 |
-| 待复核 | 5 |
-| 归档 | 4 |
 | **已实现** | 4 |
 | **已拍板 | 4 |
 | **已完成 | 4 |
 | **已实现 | 3 |
-| **施工单** | 3 |
 | ✅ | 3 |
-| **在用** | 3 |
-| 已评估 | 3 |
-| **施工中** | 3 |
 | 已实现 | 3 |
-| **契约已拍板** | 3 |
-| **待运营执行** | 3 |
 | **规划** | 2 |
-| **方案** | 2 |
 | **提议 | 2 |
+| **施工单** | 2 |
 | **在飞** | 2 |
 | **已收口**。证据 | 2 |
-| 方案 | 2 |
-| **待拍板** | 2 |
-| **部分完成 | 2 |
-| **执行中** | 2 |
+| **在用** | 2 |
 | **已收口 | 1 |
-| **设计 | 1 |
 | **决策/建议** | 1 |
 | **✅ | 1 |
 | **决策补充** | 1 |
-| **进度口径** | 1 |
 | **已定方向 | 1 |
 | **施工准备** | 1 |
 | **已定 | 1 |
@@ -182,30 +168,12 @@
 | **已落地** | 1 |
 | **已量** | 1 |
 | 已落地 | 1 |
-| 五招全部交付完毕 | 1 |
 | 已拍板 | 1 |
-| 已核实 | 1 |
 | 方案确认 | 1 |
-| 核对完成 | 1 |
-| **待实现** | 1 |
-| S0 | 1 |
-| **待实施** | 1 |
-| 草案 | 1 |
-| 交接单 | 1 |
-| **契约已拍板并完成** | 1 |
+| 方案 | 1 |
 | **已定位并已修 | 1 |
-| 已量 | 1 |
-| **方案 | 1 |
-| **前置片待做；F2 | 1 |
-| **已交付运营 | 1 |
-| **窗口已完成 | 1 |
-| **已发版 | 1 |
 | **已拍板并落地 | 1 |
-| **真机读数齐全 | 1 |
-| **草稿 | 1 |
-| **已核对 | 1 |
 | **已复核 | 1 |
-| **已发版** | 1 |
 | **已实现并合入 | 1 |
 
 「待复核」= 2026-12-05 脚本回填（原来**没有状态行**）；`node scripts/suggest-plan-status.mjs` 会给每篇算「实现迹象分」并给出建议，人只覆写分歧的那几篇。
@@ -223,9 +191,9 @@
 
 | 类型 | 当前 | 预算上限 | 差额 |
 | :-- | --: | --: | --: |
-| 方案「待复核」（原无状态行） | 5 | 5 | 0 |
+| 方案「待复核」（原无状态行） | 0 | 0 | 0 |
 | 方案报了收口但没证据 | 12 | 12 | 0 |
-| 门禁缺来由（incident） | 16 | 16 | 0 |
-| 方案只被索引列着（无人真引用） | 92 | 92 | 0 |
+| 门禁缺来由（incident） | 0 | 0 | 0 |
+| 方案只被索引列着（无人真引用） | 0 | 0 | 0 |
 
 预算写在 `scripts/debt-budget.json`；`check-inventory` 会在任何一项**超过上限**时判红（变小只会提示收紧）。

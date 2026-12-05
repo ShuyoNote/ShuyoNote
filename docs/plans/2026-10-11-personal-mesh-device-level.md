@@ -1,6 +1,6 @@
 # 个人空间的网格设置改为**设备级**
 
-> 状态：**施工中**（Rust 半已落地；⭐ 丙「对端表升设备级」已落地；⭐ 信任状态界面已落地；团队空间本轮不动）
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 > 证据：`../../src-tauri/src/mesh.rs`（`DEVICE_LEVEL_SPACE`／`settings_for`／`migrate_device_level_mesh`／`is_device_level_space`）／`../../src-tauri/src/sync.rs`（`MeshScope.device_level`／`adopt_pending_trust_asks`／`mesh_space_in_use`）／`../../src-tauri/src/lan_state.rs`（`settings_for(c, &space, space_id.trim().is_empty())`）／`2026-10-11-one-click-trust-decision.md`
 >
 > ⭐ **口径（owner 2026-10-11 重申）** ✗：⭐ **个人空间是设备级** ✗ ——

@@ -2,7 +2,7 @@
 
 > 一句话：**保持现状（桌面 native MuPDF 光栅化 + Web pdf.js 语义层）是当前最优；若 Web 端确需提速，只把「纯光栅化」换到 MuPDF.js、文本层/元数据/注释仍用 pdf.js，且必须先确认 AGPL 合规。**
 >
-> 状态：**方案**（决策结论 + 改动点 + 验收 + 回退 + 迁移步骤），**未实装**。本文档不触发任何代码修改；拍板后再落 `mupdfjsEngine.ts` 与引擎三态选择。
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 >
 > 关联：`docs/plans/2026-08-27-pdf-annotation-plan.md`（M24 母方案）、`src/lib/pdfRender.ts`、`src/lib/pdfEngine/pdfjsEngine.ts`、`src/components/PdfReader.tsx`、`src/components/PdfAnnotationCanvas.tsx`、`src/lib/pdfTextLayer.ts`。
 

@@ -1,6 +1,6 @@
 # U3/U4 片4 真机操作单（U4 已验通、U3 只剩 60s）
 
-状态：**部分完成（U4 已验通；U3 只剩 60s 一条读数）**（owner 2026-11-22 起；本页仍是操作单）
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：`./2026-11-28-u4-crdt-path-conflict-gap.md` §7/§8（U4 两条路径验通）｜`./2026-12-01-personal-edition-status-review.md` §3（U3：401 有读数、60s 仍缺）
 依据：[U4 冲突引导契约](2026-11-13-u4-conflict-guidance-contract.md) §5 片4｜
 [U3 失败恢复契约](2026-11-12-u3-failure-recovery-contract.md) §5 片4｜

@@ -1,6 +1,6 @@
 # 设置面板「分层 + 渐进式披露」方案（v2 · 已按评审修订）
 
-状态：五招全部交付完毕（2026-10-08，windows 侧自主迭代 ✓）
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：第 1 招 `src/components/aiSettingsDisclosure.test.tsx`（提交 38deac0b）｜第 2 招 `src/components/settingsNavGroups.test.ts`（提交 de4a4741）｜第 3 招 `src/components/aiSettingsTabs.test.tsx`（提交 84ccffd4）｜第 4 招 `src/plugins/builtinCommands.mcp.test.ts`（提交 e02e1233）｜第 5 招 `src/lib/settingsNavPref.test.ts`（提交 07dfa8fa）｜本方案 `docs/plans/2026-10-08-settings-progressive-disclosure-plan.md`
 
 > **进度（2026-10-08，windows 侧自主迭代 ✓）**

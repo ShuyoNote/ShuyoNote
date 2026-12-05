@@ -41,7 +41,10 @@ function statusOf(text) {
   const lines = String(text ?? "").split("\n");
   const cut = lines.findIndex((l, i) => i > 0 && /^##\s/.test(l));
   const end = cut >= 0 ? cut : Math.min(lines.length, 40);
-  const m = lines.slice(0, end).join("\n").match(/^\s*>?\s*状态：\s*(.+)$/m);
+  const m = lines
+    .slice(0, end)
+    .join("\n")
+    .match(/^\s*(?:>\s*)?(?:\*\*)?状态(?:\*\*)?[：:]\s*(.+)$/m);
   if (!m) return "（无状态行）";
   return m[1].trim().split(/[\s（(：:，,]/)[0] || "（空）";
 }
@@ -77,6 +80,9 @@ function readJson(p, fallback) {
 }
 
 /** 只被索引列着（`docs/plans` 之外、且不是 `docs/README.md` 索引本身，没人真引用）的方案数。 */
+/** 「了结」的状态词（这些方案不再被引用是正常的：已归档/已写完/已发布）。 */
+const CLOSED_STATUS = /^(归档|记录|已收口|已实现|已完成|已落地|已定|已拍板|✅|❌)/;
+
 function unreferencedPlans(plans) {
   const docs = join(ROOT, "docs");
   const others = [];
@@ -93,7 +99,8 @@ function unreferencedPlans(plans) {
   };
   if (existsSync(docs)) walk(docs);
   const corpus = others.join("\n");
-  return plans.filter((p) => !corpus.includes(p.file)).length;
+  // 只数**未了结**的：已归档/已实现的方案没人引用是正常的，不该算债
+  return plans.filter((p) => !corpus.includes(p.file) && !CLOSED_STATUS.test(p.status.replace(/[*\s]/g, ""))).length;
 }
 
 /** 当前债务（**可算的才写**；"未量"就写 null，⛔ 不填假数）。 */

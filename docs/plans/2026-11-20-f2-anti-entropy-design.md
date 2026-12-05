@@ -1,6 +1,6 @@
 # F2 反熵：多台之间"我缺哪几条"互相补齐 —— 设计稿（**含"要不要做"的判断**）
 
-状态：**前置片待做；F2 本体**（段清单＋定向补齐）**暂缓**（当前读数不支持优先做）
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：现状机制的代码出处 —— `src-tauri/src/mesh.rs:108` 的 `serve_own_records`（按 `device_seq > since` 回行，
 **回复里没有"我最老还有哪条"**）；`src-tauri/src/sync.rs:361` 的 `MESH_OUTBOX_KEEP_MS = 7 天`
 （锁着空间的密封镜像 `meta.mesh_outbox` 到 7 天就删）；`mesh.rs:5634` 的 `serve_locked_outbox`
