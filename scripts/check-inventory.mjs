@@ -12,13 +12,15 @@
 //   ③ AI 产出的提交没有证据链：三个月后问"这段谁改的、当时读了什么"，
 //      只能靠会话记忆（而会话不进仓库）。
 //
-// ## 判据（3 条，全部只读）
+// ## 判据（4 条，全部只读）
 //
 //   1. `docs/INDEX.md` 必须与 `node scripts/gen-inventory.mjs --check` 的输出逐字节一致
 //      （改了 gates.mjs / 方案状态却没重生成 ⇒ 红）。
 //   2. 生成物清单（`scripts/gen-inventory.mjs` 的 `GENERATED`）里每个文件，头 3 行必须有
 //      「本文件由 … 生成」或 `@generated` 标记；缺 ⇒ 红（否则后人会手改生成物）。
-//   3. **未推送**的提交里，凡是提交信息带 `agent:` 的，必须同时带 `evidence:`，
+//   3. 债务不许超预算：`scripts/debt-budget.json` 的每项上限 ≥ 当前值（当前值由 gen-inventory 算）。
+//      —— 整理的目标是让这条曲线**只降不升**，不是把债务换个地方放。
+//   4. **未推送**的提交里，凡是提交信息带 `agent:` 的，必须同时带 `evidence:`，
 //      且 `evidence:` 里用反引号写出的仓内路径必须真实存在。
 //      —— 只查未推送的：已推的历史改不了，判它只会让人绕（与本仓其余门禁同一口径）。
 //
@@ -31,7 +33,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { buildIndex, GENERATED } from "./gen-inventory.mjs";
+import { buildIndex, currentDebt, GENERATED } from "./gen-inventory.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -117,9 +119,37 @@ const red = (msg) => {
   }
 }
 
+// ---------- ④ 债务不许超预算 ----------
+{
+  const budgetPath = join(BASE, "scripts/debt-budget.json");
+  if (!existsSync(budgetPath)) {
+    red("scripts/debt-budget.json 不在 —— 债务没有上限就等于没有分母（先建它，再谈整理）");
+  } else {
+    const budget = JSON.parse(readFileSync(budgetPath, "utf8")).max || {};
+    const cur = currentDebt();
+    let over = 0;
+    let slack = 0;
+    for (const [k, max] of Object.entries(budget)) {
+      const v = cur[k] ?? 0;
+      if (v > max) {
+        red(`债务「${k}」超预算：当前 ${v} > 上限 ${max}（整理只许让它变小；要调上限必须显式改 debt-budget.json 并说明为什么）`);
+        over += 1;
+      } else if (v < max) {
+        slack += 1;
+      }
+    }
+    if (over === 0) {
+      console.log(
+        `  ✓ 债务都在预算内（${Object.keys(budget).length} 项）` +
+          (slack ? `；其中 ${slack} 项低于上限，可以把 debt-budget.json 收紧` : ""),
+      );
+    }
+  }
+}
+
 if (fail > 0) {
   console.log(`\n✗ 黑盒检查红：${fail} 处`);
   process.exit(1);
 }
-console.log("\n✓ 黑盒检查通过：索引新鲜 / 生成物带标记 / AI 提交有证据");
+console.log("\n✓ 黑盒检查通过：索引新鲜 / 生成物带标记 / 债务在预算内 / AI 提交有证据");
 process.exit(0);

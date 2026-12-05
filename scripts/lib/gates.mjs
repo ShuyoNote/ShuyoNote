@@ -675,7 +675,7 @@ export const GATES = [
   {
     id: "check-inventory",
     group: "contract",
-    label: "AI 系统不是黑盒：索引新鲜 / 生成物带标记 / AI 提交带证据",
+    label: "AI 系统不是黑盒：索引新鲜 / 生成物带标记 / 债务不超预算 / AI 提交带证据",
     cmd: "node scripts/check-inventory.mjs",
     selfSkipOk: "第③条（AI 提交带证据）只查**未推送**提交：没有未推送提交时它自报跳过 —— 前两条（索引/标记）照判。",
     incident:
@@ -683,7 +683,9 @@ export const GATES = [
       "② 4 个生成物（capabilities_gen.rs ＋ 三个 *.meta.ts）头一行写着「请勿手改」，但**没有门禁保证那行还在**" +
       "（删掉照样绿 ⇒ 下一个人就会手改生成物）；③ AI 产出的提交没有证据链（三个月后问「谁改的、凭什么」" +
       "只能靠会话记忆，而会话不进仓库）。本门禁把这三件变成机器判据：docs/INDEX.md 必须与源头逐字节一致、" +
-      "生成物头 3 行必须有标记、未推送提交里带 agent: 的必须带可核 evidence:。",
+      "生成物头 3 行必须有标记、未推送提交里带 agent: 的必须带可核 evidence:；" +
+      "2026-12-05 下午再加第④条：债务（待复核/无证据/缺来由/无人引用）必须**不超 scripts/debt-budget.json 的上限**" +
+      "—— 让整理变成一条只降不升的曲线，而不是换个地方囤债。",
   },
   {
     id: "check-plan-status",
