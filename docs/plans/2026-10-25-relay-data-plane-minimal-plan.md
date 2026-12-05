@@ -1,5 +1,7 @@
 # 跨网中继「数据面」最小实现方案（2026-10-25）
 
+> 状态：待复核（2026-12-05 脚本回填：原无状态行；请按实情改写成 进行中／收口／废弃 之一；改写为收口时补一行「证据：」并写清可核路径）
+
 > **状态**：**实施中 · Step 2b-2 已做**（隧道**真的跑起来了**：同机两端点经 iroh QUIC 搬通一次请求；只剩"公网跨网"与"接进同步轮次"两步）
 > —— **Step 1**：`Endpoint`／`LanEndpoint` 已立；`pull_from_peer`／`fetch_peer_manifest`／`fetch_peer_keyring`／
 > `fetch_peer_page` **全部只认端点**（`&dyn Endpoint`），reqwest 与 `peer.base` 收进 `LanEndpoint`。

@@ -1,5 +1,7 @@
 # 附件哈希前缀分桶（feat/attachment-hash-bucket）
 
+> 状态：待复核（2026-12-05 脚本回填：原无状态行；请按实情改写成 进行中／收口／废弃 之一；改写为收口时补一行「证据：」并写清可核路径）
+
 > 目标：附件存储从「单目录平铺 `attachments/<hash>.<ext>`」改为「**按 sha256 前 2 字符分桶** `attachments/<hash[0..2]>/<hash>.<ext>`」。
 > 目的：避免单目录文件过多（O(N) 线性 `find_path_by_hash`），对应掘金文 `juejin-storage-architecture.md` 的设计示意。
 

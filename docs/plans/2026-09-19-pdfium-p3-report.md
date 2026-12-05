@@ -1,5 +1,7 @@
 # PDFium ↔ MuPDF P3 对拍报告（2026-09-19）
 
+> 状态：待复核（2026-12-05 脚本回填：原无状态行；请按实情改写成 进行中／收口／废弃 之一；改写为收口时补一行「证据：」并写清可核路径）
+
 > 施工单：[2026-09-17-pdfium-p3-compare-workorder.md](2026-09-17-pdfium-p3-compare-workorder.md)（"不做对拍不算完成"）
 > 方案：[2026-09-16-pdfium-engine-plan.md](2026-09-16-pdfium-engine-plan.md) §4 验收第 1、2 条
 > **被验 commit：`23985eff0237085bcfad847bb28c745cde2fd4a5`**（dev；含 `pdfium-close @ 78c59683`）

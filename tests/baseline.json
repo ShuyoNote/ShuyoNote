@@ -15,7 +15,8 @@
     "check-search-platform-parity": 4,
     "check-mcp-audit-single-ledger": 7,
     "check-mcp-bridge-stdout": 9,
-    "check-editor-table-gesture": 5
+    "check-editor-table-gesture": 5,
+    "check-inventory": 3
   },
   "gates": {
     "contract": [
@@ -45,6 +46,7 @@
       "check-hook-order",
       "check-im-boundary",
       "check-invariants-pointers",
+      "check-inventory",
       "check-kb-s1-search",
       "check-kb-s1-search-parity",
       "check-kb-s3-timeline",

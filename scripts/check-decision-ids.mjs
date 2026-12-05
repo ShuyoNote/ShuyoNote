@@ -57,6 +57,10 @@ export const DECISION_CARRIER = "docs/plans/2026-09-29-owner-decisions-pending.m
 export const ALLOWED_BARE_D = {
   // ⚠️ 2026-10-10（macOS 侧）：本文件 §6 的代价表用 D1–D4 当**自己的**编号 ✓（不是决策引用 ✓）
   "docs/specs/2026-10-09-multidevice-merge-semantics.md": { ids: [1, 2, 3, 4] },
+  // ⚠️ 2026-12-05：`docs/INDEX.md` 是**生成物**，它逐字引用各门禁的 `label`；其中
+  // `check-decision-ids` 的 label 本身就会写"不许与需求的 D1–D4 撞车"。
+  // ⇒ 它**不是**自有编号族，而是**引用**：只在含「需求/决策/编号」语境的引用行上放行（R3 的 crossRef 形态）。
+  "docs/INDEX.md": { ids: [], crossRef: { ids: [1, 2, 3, 4], context: /(需求|决策|编号)/ } },
   // ---- 决策主载体：它**必须**提到"需求那个同名的 D1–D4"才能讲清歧义 ⇒ 只在需求语境行上放行 ----
   "docs/plans/2026-09-29-owner-decisions-pending.md": {
     ids: [1, 2, 3, 4],

@@ -673,6 +673,19 @@ export const GATES = [
     registered: "2026-09-25",
   },
   {
+    id: "check-inventory",
+    group: "contract",
+    label: "AI 系统不是黑盒：索引新鲜 / 生成物带标记 / AI 提交带证据",
+    cmd: "node scripts/check-inventory.mjs",
+    selfSkipOk: "第③条（AI 提交带证据）只查**未推送**提交：没有未推送提交时它自报跳过 —— 前两条（索引/标记）照判。",
+    incident:
+      "2026-12-05：整理时量出来三处黑盒 —— ① 191 篇方案里只有 55 篇有状态行（读文档分不出哪些还有效）；" +
+      "② 4 个生成物（capabilities_gen.rs ＋ 三个 *.meta.ts）头一行写着「请勿手改」，但**没有门禁保证那行还在**" +
+      "（删掉照样绿 ⇒ 下一个人就会手改生成物）；③ AI 产出的提交没有证据链（三个月后问「谁改的、凭什么」" +
+      "只能靠会话记忆，而会话不进仓库）。本门禁把这三件变成机器判据：docs/INDEX.md 必须与源头逐字节一致、" +
+      "生成物头 3 行必须有标记、未推送提交里带 agent: 的必须带可核 evidence:。",
+  },
+  {
     id: "check-plan-status",
     group: "contract",
     label: "方案状态位与完成的证据（每篇 plan 头部要有 `状态：`；报完成必须带可核证据；只减不增）",
