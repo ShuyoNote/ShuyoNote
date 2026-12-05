@@ -201,6 +201,89 @@ function probeJourney() {
   rec("旅程", "用户旅程（MCP 当手，零副作用）", r.status === 0 ? "ok" : r.status === 2 ? "skip" : "bad", (tail || `exit=${r.status}`).trim());
 }
 
+
+// ─────────────────────────── L5 通道：发版产物真的能下载（GitCode 直链） ───────────────────────────
+// 为什么不用 release 页面判断：GitCode 的 release 页是前端渲染的，HTML 里没有资产名（实测 200 但匹配不到）。
+// 直链 Range 探针是唯一可靠的"用户点得动吗"判据（2.1.20 起就用它核过 windows 产物 206）。
+async function probeReleaseAssets() {
+  // 用版本清单里的版本号（拿不到就用 version.json 的）
+  let ver = null;
+  try {
+    const r = await fetch("https://shuyo.cn/app/version.json", { signal: AbortSignal.timeout(8000) });
+    if (r.ok) ver = (await r.json()).version ?? null;
+  } catch {}
+  if (!ver) {
+    rec("通道", "产物可下载（GitCode 直链）", "skip", "取不到版本号，无从探测");
+    return;
+  }
+  const base = `https://gitcode.com/shuyo-cn/ShuyoNote/releases/download/v${ver}`;
+  const wanted = [
+    { name: `ShuyoNote_${ver}_x64-setup.exe`, label: "Windows 安装包" },
+    { name: `ShuyoNote_${ver}_amd64.AppImage`, label: "Linux AppImage" },
+    { name: `ShuyoNote_${ver}_web.zip`, label: "Web 构建" },
+  ];
+  const bad = [];
+  const ok = [];
+  for (const w of wanted) {
+    try {
+      const r = await fetch(`${base}/${w.name}`, {
+        headers: { Range: "bytes=0-0" },
+        signal: AbortSignal.timeout(10000),
+      });
+      // 206 = 支持 Range（能下）；200 = 存在但没走 Range；4xx/5xx = 不存在/不可达
+      if (r.status === 206 || r.status === 200) ok.push(w.label);
+      else bad.push(`${w.label} HTTP ${r.status}`);
+    } catch (e) {
+      bad.push(`${w.label} ${String(e).slice(0, 40)}`);
+    }
+  }
+  rec(
+    "通道",
+    `产物可下载（GitCode v${ver}）`,
+    bad.length ? "bad" : "ok",
+    bad.length ? `${bad.length}/${wanted.length} 不通：${bad.join("；")}` : `${ok.length} 个产物 Range 探针通过`,
+  );
+}
+
+// ─────────────────────────── 依赖卫生：package.json 里没人 import 的依赖（只报告） ───────────────────────────
+function probeUnusedDeps() {
+  const pkgPath = join(ROOT, "package.json");
+  if (!existsSync(pkgPath)) {
+    rec("依赖", "未使用依赖", "skip", "没有 package.json");
+    return;
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  const deps = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) });
+  // 收集源码里的 import 说明符（只扫 src / scripts / tools，跳过测试与 node_modules）
+  const texts = [];
+  const walk = (dir, depth = 0) => {
+    if (depth > 8 || !existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === "node_modules" || e.name === "target") continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (/\.(ts|tsx|js|mjs|cjs)$/.test(e.name)) {
+        try {
+          texts.push(readFileSync(p, "utf8"));
+        } catch {}
+      }
+    }
+  };
+  for (const d of ["src", "scripts", "tools"]) walk(join(ROOT, d));
+  const corpus = texts.join("\n");
+  const unused = deps.filter((d) => {
+    // 名字里带 @scope/ 的用整串；否则按包名主体匹配（react-dom → "react-dom"）
+    const needle = d.replace(/^@/, "");
+    return !new RegExp("['\"/]" + needle.replace(/[.*+?^${}()|[\]\\]/g, "\\// ─────────────────────────── L0 门禁（--fast / --full 才跑） ───────────────────────────") + "['\"/]", "i").test(corpus);
+  });
+  rec(
+    "依赖",
+    "未使用依赖（静态扫描，只报告）",
+    "ok",
+    unused.length ? `${unused.length} 个没被 import（可能只在配置/构建脚本里用，需人判）：${unused.slice(0, 8).join("、")}` : `${deps.length} 个依赖都至少被引用一次`,
+  );
+}
+
 // ─────────────────────────── L0 门禁（--fast / --full 才跑） ───────────────────────────
 function probeGates(groups) {
   const args = ["scripts/test-report.mjs", "--group", groups.join(",")];
@@ -221,6 +304,8 @@ console.log(`\n=== 体检（${QUICK ? "quick" : FAST ? "fast" : "full"}）===\n`
 probeDatabases();
 await probeChannels();
 probeLogs();
+await probeReleaseAssets();
+if (FAST || FULL) probeUnusedDeps();
 if (FAST || FULL) probeGates(["contract", "smoke", "sync", "plugin"]);
 if (FULL || process.argv.includes("--journey")) probeJourney();
 if (FULL) probeGates(["browser", "mobile"]);
