@@ -1,5 +1,7 @@
 # ASR 接线：形态与判据（2026-09-22，AMD 认领；owner 选「甲」）
 
+> 状态：进行中（2026-12-05 脚本建议：路径存在 6/10；被别的文档引用；近 0 天改过；判断有误就把这一行改回）
+
 > 由来：`2026-09-22-ai-coverage-readings-and-asr-gap.md` —— 实测**ASR 有模型、仓库零消费者**
 > （全仓前端＋Rust 搜 `audio/transcriptions`/`paraformer`/`funasr`/`whisper`/`ASR`/`语音识别`/`录音转写`
 > 只命中 `src/lib/ai/types.ts:28` 一行注释）。本文件先把**形态与判据**钉住，再写代码。

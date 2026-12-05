@@ -261,13 +261,21 @@ pub(crate) fn handle_external_call_with(
             // ⭐ 2026-11-07（真机：跨空间 22 次 nodes.move 回 drafted/auto_apply 成功，实际一条没落库）：
             //   落库是**应用端异步**做的（`ai/apply.ts`），这里只能如实说明"还没落"，失败也只写
             //   `mcp/apply.log`、不会回传 ⇒ agent 别把 auto_apply 读成"已写入"。
-            obj.insert(
-                "apply_note".into(),
-                serde_json::Value::String(
-                    "auto_apply：应用端随后异步落库（本响应不代表已经写入）。失败只写 <app data>/mcp/apply.log，不会回传；要确认结果请稍后重读页面/树。"
-                        .to_string(),
+            // ⭐ 2026-12-05（owner：「写失败要能一眼查到」）：光给**占位符** `<app data>/mcp/apply.log`
+            //   等于让调用方自己去猜路径 ⇒ 现在把**绝对路径**直接放进 `apply_log` 字段（拿得到才放，
+            //   拿不到就退回占位符文案，⛔ 不编一个不存在的路径）。实测的失败形状见该文件里的 `FAIL` 行。
+            let apply_log =
+                crate::mcp_channel::mcp_dir().map(|d| d.join("apply.log").display().to_string());
+            let note = match &apply_log {
+                Some(p) => format!(
+                    "auto_apply：应用端随后异步落库（本响应不代表已经写入）。失败只写 {p}（见其中 FAIL 行），不会回传；要确认结果请稍后重读页面/树。"
                 ),
-            );
+                None => "auto_apply：应用端随后异步落库（本响应不代表已经写入）。失败只写 <app data>/mcp/apply.log，不会回传；要确认结果请稍后重读页面/树。".to_string(),
+            };
+            obj.insert("apply_note".into(), serde_json::Value::String(note));
+            if let Some(p) = apply_log {
+                obj.insert("apply_log".into(), serde_json::Value::String(p));
+            }
         }
         if !delivered {
             obj.insert("delivered".into(), serde_json::Value::Bool(false));

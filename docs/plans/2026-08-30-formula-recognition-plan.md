@@ -1,6 +1,7 @@
 # 「公式图片 / 手写识别」方案（M26 扩展）— 图片 → LaTeX、手写 → LaTeX
 
 > 状态：**已实现**（日期 2026-08-30）。关联：[公式方案](2026-08-30-formula-plan.md)（块级/行内公式渲染 + Notion 风格公式编辑器…）、[PDF 阅读器 AI 增强](2026-08-30-pdf-reader-ai-plan.md)、[公式编辑器弹窗（Notion 风格）](2026-08-30-formula-plan.md#公式编辑器弹窗notion-风格)。
+> 证据：`2026-08-30-formula-plan.md`、`../../src/lib/ai/ocrVision.ts`、`../../src/components/FormulaHandwritePad.tsx`（2026-12-05 补：按状态行里已有的链接核到，路径均真实存在）
 > 目标：给公式编辑器弹窗补两个入口——**「图片识别」**（上传一张含公式的图片 → 自动转 LaTeX）与**「手写识别」**（手写板上写公式 → 自动转 LaTeX）。对标 Notion / FlowUs / wolai。
 
 ## 现状（方案前）

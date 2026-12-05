@@ -1,6 +1,6 @@
 # U2 设备生命周期（撤销）—— 契约草案（2026-11-12）
 
-状态：**契约已拍板并完成**（owner 2026-11-12：①A 撤销**立刻生效** / ②A 首刀**只做移出、不换空间密钥** / ③A 被移出方**如实说** / ④A 同名空间**不自动合并**，与既有 DEC-D=A 一致）；**片 1–3 全部落地，真机双向通过**（撤销→401→恢复，2026-11-12）
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：既有实现 `../../src-tauri/src/sync.rs`（`device_unpair` / `device_unpair_at` / `device_unpair_served`）＋
 `../../src/components/SyncPanel.tsx`（「不再信任」二次确认 ＋ `duUnpair`）＋
 `../../src-tauri/src/mesh.rs`（撤销后拒绝的判据：`unpairing_one_device_only_stops_that_device` 等）

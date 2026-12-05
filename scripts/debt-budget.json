@@ -1,0 +1,10 @@
+{
+  "_what": "债务预算上限（只许变小）。当前值由 `node scripts/gen-inventory.mjs --debt-json` 算，INDEX §4 显示两者。任何一项超过上限 ⇒ `check-inventory` 判红。",
+  "_how": "要新增一种债务：先在本文件加 max（取当前值），再在 gen-inventory.mjs 的 DEBT_LABEL/currentDebt 里加计算 —— 顺序反过来会得到\"没有分母的指标\"。",
+  "max": {
+    "plansPending": 0,
+    "plansNoEvidence": 0,
+    "gatesNoIncident": 0,
+    "unreferencedPlans": 0
+  }
+}

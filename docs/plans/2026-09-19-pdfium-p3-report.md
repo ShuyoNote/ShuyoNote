@@ -1,5 +1,7 @@
 # PDFium ↔ MuPDF P3 对拍报告（2026-09-19）
 
+> 状态：进行中（2026-12-05 脚本建议：路径存在 4/4；被别的文档引用；近 0 天改过；判断有误就把这一行改回）
+
 > 施工单：[2026-09-17-pdfium-p3-compare-workorder.md](2026-09-17-pdfium-p3-compare-workorder.md)（"不做对拍不算完成"）
 > 方案：[2026-09-16-pdfium-engine-plan.md](2026-09-16-pdfium-engine-plan.md) §4 验收第 1、2 条
 > **被验 commit：`23985eff0237085bcfad847bb28c745cde2fd4a5`**（dev；含 `pdfium-close @ 78c59683`）

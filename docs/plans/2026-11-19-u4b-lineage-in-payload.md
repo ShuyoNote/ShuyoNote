@@ -1,6 +1,6 @@
 # U4-B：把"血统"带进同步载荷 —— 冲突时**不许**先覆盖本机那一版
 
-状态：**方案（待实施）**
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：合并点 `src-tauri/src/doc_content.rs` 的 `merge(local, remote_seq)`（只吃 `dirty`/`seq`，**不碰血统**）；
 同步载荷 `src-tauri/src/models.rs` 的 `PageDetail`（无任何血统字段）；
 暂存侧 `src-tauri/src/doc_content.rs` 的 `stash_pending_remote` ＋ `src-tauri/src/sync.rs` 的 `UpsertApply::KeptLocal`（这一支本来就是"只暂存、不写正文"）；

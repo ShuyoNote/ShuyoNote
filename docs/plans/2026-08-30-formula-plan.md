@@ -1,6 +1,7 @@
 # 「公式」方案（M26）— 块级 `$$…$$` + 行内 `$…$` 数学公式
 
 > 状态：**已实现（阶段 1 块级 + 阶段 2 行内）**。日期 2026-08-30。
+> 证据：`2026-08-24-drawing-solution-design.md`、`../../src/editor/nodes/FormulaNode.tsx`、`../../src/editor/markdownTransformers.ts`（2026-12-05 补：按状态行里已有的链接核到，路径均真实存在）
 > 关联：块级范式同 [绘图方案](2026-08-24-drawing-solution-design.md) / [Mermaid 块]；行内范式同 [双链 PageLink](2026-08-30-pdf-reader-ai-plan.md)/`PageLinkNode`；首屏懒加载与 [Excalidraw/Mermaid 懒加载] 一致，katex 不进首屏。
 
 ## 目标

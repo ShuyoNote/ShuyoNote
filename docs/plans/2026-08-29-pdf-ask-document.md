@@ -3,6 +3,7 @@
 > 一句话：**在 PDF 阅读器里对整篇文档提问，先用 keyword/char-bigram 相关页检索（方案 B）挑出最相关的页，再喂给 AI 流式回答——省 token、更准，且离线可用（不依赖向量端点）。问答可一键存成带 `pdf://` 回链的笔记块。**
 >
 > 状态：**已实现**（未提交，工作区 7 文件：6 改 + 1 新增 `src/components/PdfAskBar.tsx`）。验证：`tsc` / `smoke`（300）/ `pnpm build` / `cargo test`（33）全绿。待并入版本发布。
+> 证据：`../../src/components/PdfAskBar.tsx`、`2026-08-27-pdf-annotation-plan.md`、`2026-08-28-pdf-render-engine-mupdfjs-vs-pdfjs.md`（2026-12-05 补：按文档点名的路径核到，路径均真实存在）
 >
 > 关联：`docs/plans/2026-08-27-pdf-annotation-plan.md`（M24 母方案 §3 AI 帮读）、`docs/plans/2026-08-28-pdf-render-engine-mupdfjs-vs-pdfjs.md`、`src/lib/searchSemantic.ts`、`src/lib/pdfEngine/pdfjsEngine.ts`、`src/components/PdfAskBar.tsx`、`src/components/PdfReader.tsx`。
 

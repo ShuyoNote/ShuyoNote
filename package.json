@@ -1,7 +1,7 @@
 {
   "name": "shuyonote",
   "private": true,
-  "version": "2.1.21",
+  "version": "2.1.22",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-lexical-table.mjs && node scripts/patch-lexical-code-core.mjs && node scripts/patch-lexical-code-prism.mjs",
@@ -81,7 +81,11 @@
     "check:plugin-hosting": "node scripts/check-plugin-hosting.mjs",
     "test:live-index": "cargo test --manifest-path src-tauri/Cargo.toml --lib live_hosted_index -- --ignored --nocapture",
     "sessions": "node scripts/session-grep.mjs",
-    "check:pdf-raster-web": "node scripts/check-pdf-raster-web.mjs"
+    "check:pdf-raster-web": "node scripts/check-pdf-raster-web.mjs",
+    "health": "node scripts/doctor.mjs --quick",
+    "health:fast": "node scripts/doctor.mjs --fast",
+    "health:full": "node scripts/doctor.mjs --full",
+    "health:journey": "node scripts/doctor.mjs --journey"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",

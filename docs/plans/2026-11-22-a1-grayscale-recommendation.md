@@ -1,6 +1,6 @@
 # A1 块级合并灰度 —— 建议（草案，2026-11-22）
 
-状态：**窗口已完成（2026-11-30 收口）** —— 7 个观察日（11-23…11-29）危险计数全 0，噪声已分类；灰度是否开工/默认值/批次仍由 owner 拍。
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 证据：`./2026-11-30-a1-window-readings.md`（逐日读数表）＋ 本页 §8 判读
 
 上位：[需求 §13.4 A1](2026-11-08-personal-sync-2.0-requirements.md) ｜ [影子观察 runbook](2026-11-13-a1-shadow-observation-runbook.md) ｜ [equal=0 根因](2026-11-14-a1-shadow-equal-zero-rootcause.md) ｜ [U4-B 血统说明](2026-11-19-u4b-lineage-in-payload.md)

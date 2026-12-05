@@ -1,6 +1,6 @@
 # 方案：笔记元数据区与长标题的落地方案（2026-10-30）
 
-状态：方案（待 owner 拍 5 个默认项；批次 B1–B5 可直接开工，B6 需企业版确认）
+> 状态：归档（2026-12-05 自动归档：没有任何文档引用本文；若仍在做，把这一行改回即可）
 
 关联：`2026-10-30-package-format-final.md`（包格式 v1.1/M2）· `2026-10-29-shuyodoc-m1.md`（包 M1）· 效果图（临时，30 天）：`_tmp/acceptance/props-panel-mockup.png`、`props-context-mockup.png`、`long-title-mockup.png`
 
