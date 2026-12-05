@@ -24,6 +24,7 @@
 | UI/UX 设计交付 | [设计交付](#设计交付-design) |
 | 怎么构建 / 测试 / 提版 | [开发指南](development.md) |
 | 回归门禁有哪些 / 结果在哪看 | [回归测试体系](TESTING.md) |
+| 体检怎么做 / 债务预算怎么管 | [体检与索引（一页说明）](health-and-index.md) |
 | **国密 × 全库 AI 覆盖 × 块级 CRDT 三条线怎么一起验收** | [三平面联合验收](JOINT-ACCEPTANCE.md) |
 | 版本演进 | [变更记录](#变更记录-changelog) |
 
@@ -52,6 +53,7 @@ docs/
 │   ── 工程与验证 ──
 ├── development.md               # 开发指南：运行 / 测试 / 验证循环 / 提版规则 / 工具坑
 ├── TESTING.md                   # 回归测试体系：门禁清单（单一事实来源）/ 基线 / 覆盖边界
+├── health-and-index.md          # 体检（pnpm health）与 INDEX/债务预算：一页说明
 ├── architecture.md              # 系统架构与存储模型
 ├── multi-platform-ci.md         # 多平台自动构建发布（CI）
 ├── RELEASING.md                 # 发布 runbook（桌面 + Android + 国密单一口味）
