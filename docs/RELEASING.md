@@ -40,6 +40,9 @@
 
 **发版前**
 
+- [ ] **跑一次体检**：`pnpm health:fast`
+      （= 本机真实数据 + 真实通道 + 68 条默认门禁；读数与报告落在 `_tmp/doctor/<时间戳>/`。
+      红在"数据/通道"上就别发 —— 那些是用户真能碰到的东西；红在门禁上按提示修，⛔ 别看单行结论就当通过）
 - [ ] 提前**通知运营**（发版日 + 版本号 + 类型）：2.1.18/2.1.19 没通知 ⇒ 站点与通道空窗 2 天。
 - [ ] `pnpm check:versions && pnpm check:changelog && node scripts/check-mobile-app-version.mjs` 三绿。
 - [ ] 桌面独发时，CHANGELOG 的「不附带 Android」**写事实**：最后一个 APK 是 **2.1.16**（2.1.17/2.1.18 没有 APK）。
@@ -55,6 +58,9 @@
       清单生成口径：`node scripts/release.mjs` 或按 `_tmp/deliver/latest-<版本>` 那套手工生成，**每平台 signature 不许空**。
 - [ ] `node scripts/check-release-state.mjs --version X.Y.Z --desktop-only` ⇒ 必须**全绿**
       （它会点名"哪个渠道还是旧版本"；允许的失败项必须写进 ops 文档，不许口头放过）。
+- [ ] **上传后再跑一次体检核通道**：`pnpm health`
+      （约 5 秒；它会把**运营 version.json / 运营 latest.json / GitHub Pages** 三处版本号摊开对比 ——
+      三处不一致就报「谁落后」，这正是 2.1.18/2.1.19「发了但用户收不到」的症状。⛔ 只换一处不算发完）
 - [ ] Web 版：`web.zip` 与 `/app/` 的构建**版本号一致**（不一致 ⇒ 永久提示"发现新版本"，2.1.16 事故）。
       现在 `release.yml` 有 `web` job 会自动产出 `ShuyoNote_<版本>_web.zip`。
 
