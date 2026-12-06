@@ -271,16 +271,23 @@ function probeUnusedDeps() {
   };
   for (const d of ["src", "scripts", "tools"]) walk(join(ROOT, d));
   const corpus = texts.join("\n");
-  const unused = deps.filter((d) => {
-    // 名字里带 @scope/ 的用整串；否则按包名主体匹配（react-dom → "react-dom"）
-    const needle = d.replace(/^@/, "");
-    return !new RegExp("['\"/]" + needle.replace(/[.*+?^${}()|[\]\\]/g, "\\// ─────────────────────────── L0 门禁（--fast / --full 才跑） ───────────────────────────") + "['\"/]", "i").test(corpus);
-  });
+  // ⚠️ 2026-12-06 修两个真 bug：
+  //   ① 上一版把 @scope 的 `@` 去掉再匹配 ⇒ `@lexical/*` 等全被误报"未使用"（27 个假红）；
+  //      现在用**完整包名**匹配 import/from/require，并允许子路径（`pkg/sub`）。
+  //   ② devDependencies 里的构建工具（vite / typescript / @types/* / @tauri-apps/cli）
+  //      本来就是配置驱动、不在源码里 import ⇒ 只扫 dependencies，避免长期误报。
+  const prodDeps = Object.keys(pkg.dependencies || {});
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const unused = prodDeps.filter(
+    (d) => !new RegExp(`(from|import|require)\\s*\\(?\\s*['"]${esc(d)}(/[^'"]*)?['"]`).test(corpus),
+  );
   rec(
     "依赖",
-    "未使用依赖（静态扫描，只报告）",
+    "未使用依赖（静态扫描，只看 dependencies）",
     "ok",
-    unused.length ? `${unused.length} 个没被 import（可能只在配置/构建脚本里用，需人判）：${unused.slice(0, 8).join("、")}` : `${deps.length} 个依赖都至少被引用一次`,
+    unused.length
+      ? `${unused.length} 个运行时依赖没被 import（需人判）：${unused.slice(0, 8).join("、")}`
+      : `${prodDeps.length} 个运行时依赖都至少被引用一次`,
   );
 }
 
