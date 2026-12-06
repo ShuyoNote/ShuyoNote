@@ -95,11 +95,22 @@ const timed = async (name, fn) => {
 // ① 读：当前空间/页数
 const count0 = await timed("pages.count（基线）", async () => {
   const r = await call(ep, "pages.count");
+  // ⚠️ 2026-12-06：App 没在跑时端口文件是**旧的** ⇒ 别把六步都判红，直接归"环境不具备"。
+  if (r.status === 0) {
+    return { state: "skip", detail: `连不上 App（端口文件可能已过期）：${String(r.error ?? "").slice(0, 90)}` };
+  }
   if (r.status !== 200 || !r.json?.ok) return { state: "bad", detail: `HTTP ${r.status} ${JSON.stringify(r.json ?? r.error).slice(0, 120)}` };
   const n = typeof r.json.result === "number" ? r.json.result : r.json.result?.count;
   return { state: "ok", detail: `当前空间 ${n} 页`, n };
 });
 const before = count0.n;
+
+// App 没在跑 ⇒ 后面五步一条也查不了：直接收工（**没查过 ≠ 通过**），别刷五条红。
+if (count0.state === "skip") {
+  console.log(`\n旅程读数：环境不具备 —— ${count0.detail}`);
+  console.log("结果：环境不具备（exit 2）—— 这一层**没查**，不算通过");
+  process.exit(2);
+}
 
 const cur = await timed("page_current（当前打开页）", async () => {
   const r = await call(ep, "page.current");

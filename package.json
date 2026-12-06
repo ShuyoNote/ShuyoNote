@@ -1,7 +1,7 @@
 {
   "name": "shuyonote",
   "private": true,
-  "version": "2.1.22",
+  "version": "2.1.23",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-lexical-table.mjs && node scripts/patch-lexical-code-core.mjs && node scripts/patch-lexical-code-prism.mjs",
@@ -91,7 +91,6 @@
     "@excalidraw/excalidraw": "0.18.1",
     "@lexical/code": "0.54.0",
     "@lexical/code-prism": "0.54.0",
-    "@lexical/history": "0.54.0",
     "@lexical/html": "0.54.0",
     "@lexical/link": "0.54.0",
     "@lexical/list": "0.54.0",
@@ -99,7 +98,6 @@
     "@lexical/react": "0.54.0",
     "@lexical/rich-text": "0.54.0",
     "@lexical/table": "0.54.0",
-    "@lexical/utils": "0.54.0",
     "@lexical/yjs": "0.54.0",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-dialog": "2.7.2",
@@ -120,8 +118,8 @@
     "react-i18next": "^17.0.13",
     "sql.js": "^1.14.2",
     "tesseract.js": "^7.0.0",
-    "zustand": "^5.0.15",
-    "yjs": "13.6.32"
+    "yjs": "13.6.32",
+    "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",

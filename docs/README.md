@@ -371,6 +371,7 @@ node scripts/test-report.mjs --list                                             
 | [plans/2026-11-22-s2-s1-recovery-acceptance.md](plans/2026-11-22-s2-s1-recovery-acceptance.md) | ⭐ **S2 换网 / S1 唤醒恢复 —— 真机验收操作单（待执行）**：前置（两台设 env 重启）、换网/唤醒步骤、记录格式、停止条件、回滚；目标换网 ≤30s、唤醒 ≤15s；需 owner 双手 |
 | [plans/2026-11-22-sync2-closeout-plan.md](plans/2026-11-22-sync2-closeout-plan.md) | ⭐ **同步 2.0 收口计划（A1 移 2.x，11-26 发 2.0）**：范围（G1–G5 + U3/U4 片4 + 发版/通道）、移出项（A1/S1 心跳/F3 扇出/ACME）、11-22→11-26 排期、发版前检查、风险与回滚 |
 | [plans/2026-12-03-mcp-full-test.md](plans/2026-12-03-mcp-full-test.md) | ⭐ **MCP 功能全面测试（真机 2.1.19）**：通道 6/6、桥 6/6、61 工具面；读 32/34 实测通过；写＝草稿+确认模型；含 3 条 P2/P3 发现与未测清单 |
+| [plans/2026-12-05-2.1.22-ops-publish.md](plans/2026-12-05-2.1.22-ops-publish.md) | ⭐ **2.1.22 发版**：批量下载上线；9 件资产（三签名+web.zip 自动）；交付包含 gitcode 直达清单 |
 | [plans/2026-12-04-2.1.21-ops-publish.md](plans/2026-12-04-2.1.21-ops-publish.md) | ⭐ **2.1.21 发版**：首个自带 Web 构建的 Release（9 件资产、三个签名自动挂）、MCP 两处行为修正；交付包含 gitcode 直达清单 |
 | [plans/2026-12-04-2.1.20-ops-publish.md](plans/2026-12-04-2.1.20-ops-publish.md) | ⭐ **2.1.20 发版 ＋ 更新清单交付**：tag/8 件资产（含补传的 win/linux 签名）、latest.json 三平台、shuyo.cn 通道仍 2.1.17 待运营上传 |
 | [plans/2026-12-03-2.1.19-ops-publish.md](plans/2026-12-03-2.1.19-ops-publish.md) | ⭐ **2.1.19 发版与运营（桌面独发）**：tag/commit 可核、6 件资产、CI 全绿；**更新通道仍 2.1.17** 的运营缺口与补法 |
@@ -448,7 +449,7 @@ node scripts/test-report.mjs --list                                             
 
 ## 变更记录（changelog）
 
-- [CHANGELOG.md](../CHANGELOG.md) —— **版本变更日志**（Keep a Changelog 格式，`v1.6.0` 起，当前 `v2.1.22`）。
+- [CHANGELOG.md](../CHANGELOG.md) —— **版本变更日志**（Keep a Changelog 格式，`v1.6.0` 起，当前 `v2.1.23`）。
 
 ## 约定
 

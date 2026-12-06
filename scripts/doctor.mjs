@@ -120,6 +120,8 @@ function probeLogs() {
       } catch {
         continue;
       }
+      // apply.log 由专用探针读（它要解析 FAIL 行细节）⇒ 这里跳过，避免同一个失败被数两遍
+      if (f === "apply.log") continue;
       let text = "";
       try {
         text = readFileSync(p, "utf8");
@@ -245,6 +247,42 @@ async function probeReleaseAssets() {
   );
 }
 
+
+// ─────────────────────────── L5 运行期：MCP 写失败（apply.log 的 FAIL 行） ───────────────────────────
+// 为什么要有它：写响应里已经给出 apply_log 的**绝对路径**（2.1.22），但人不会天天去翻文件。
+// 这里把 FAIL 行读出来：几笔、最近一笔是什么、失败在哪一页 —— 让"写失败"在体检里就能看见。
+function probeApplyLog() {
+  const p = DATA ? join(DATA, "mcp/apply.log") : "";
+  if (!p || !existsSync(p)) {
+    rec("运行期", "MCP 写失败（apply.log）", "skip", "还没有 apply.log（没发生过写或还没写过结果）");
+    return;
+  }
+  let text = "";
+  try {
+    text = readFileSync(p, "utf8");
+  } catch (e) {
+    rec("运行期", "MCP 写失败（apply.log）", "skip", `读不了：${String(e).slice(0, 80)}`);
+    return;
+  }
+  const lines = text.split(/\r?\n/).filter(Boolean);
+  const fails = lines.filter((l) => /\bFAIL\b/.test(l));
+  if (fails.length === 0) {
+    rec("运行期", "MCP 写失败（apply.log）", "ok", `最近 ${lines.length} 行里没有 FAIL`);
+    return;
+  }
+  const last = fails[fails.length - 1];
+  // 行格式：<ms> FAIL <文案>（早期还有 <ms> crdt ... 之类，非 FAIL 行已排除）
+  const ts = Number(last.split(/\s+/)[0]);
+  const when = Number.isFinite(ts) && ts > 1e12 ? new Date(ts).toISOString().replace("T", " ").slice(0, 19) : "时间未知";
+  const detail = last.replace(/^\d+\s+/, "").slice(0, 160);
+  rec(
+    "运行期",
+    "MCP 写失败（apply.log）",
+    "ok",
+    `${fails.length} 笔 FAIL（不是判红项）；最近一笔 ${when}：${detail}`,
+  );
+}
+
 // ─────────────────────────── 依赖卫生：package.json 里没人 import 的依赖（只报告） ───────────────────────────
 function probeUnusedDeps() {
   const pkgPath = join(ROOT, "package.json");
@@ -271,16 +309,23 @@ function probeUnusedDeps() {
   };
   for (const d of ["src", "scripts", "tools"]) walk(join(ROOT, d));
   const corpus = texts.join("\n");
-  const unused = deps.filter((d) => {
-    // 名字里带 @scope/ 的用整串；否则按包名主体匹配（react-dom → "react-dom"）
-    const needle = d.replace(/^@/, "");
-    return !new RegExp("['\"/]" + needle.replace(/[.*+?^${}()|[\]\\]/g, "\\// ─────────────────────────── L0 门禁（--fast / --full 才跑） ───────────────────────────") + "['\"/]", "i").test(corpus);
-  });
+  // ⚠️ 2026-12-06 修两个真 bug：
+  //   ① 上一版把 @scope 的 `@` 去掉再匹配 ⇒ `@lexical/*` 等全被误报"未使用"（27 个假红）；
+  //      现在用**完整包名**匹配 import/from/require，并允许子路径（`pkg/sub`）。
+  //   ② devDependencies 里的构建工具（vite / typescript / @types/* / @tauri-apps/cli）
+  //      本来就是配置驱动、不在源码里 import ⇒ 只扫 dependencies，避免长期误报。
+  const prodDeps = Object.keys(pkg.dependencies || {});
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const unused = prodDeps.filter(
+    (d) => !new RegExp(`(from|import|require)\\s*\\(?\\s*['"]${esc(d)}(/[^'"]*)?['"]`).test(corpus),
+  );
   rec(
     "依赖",
-    "未使用依赖（静态扫描，只报告）",
+    "未使用依赖（静态扫描，只看 dependencies）",
     "ok",
-    unused.length ? `${unused.length} 个没被 import（可能只在配置/构建脚本里用，需人判）：${unused.slice(0, 8).join("、")}` : `${deps.length} 个依赖都至少被引用一次`,
+    unused.length
+      ? `${unused.length} 个运行时依赖没被 import（需人判）：${unused.slice(0, 8).join("、")}`
+      : `${prodDeps.length} 个运行时依赖都至少被引用一次`,
   );
 }
 
@@ -304,6 +349,7 @@ console.log(`\n=== 体检（${QUICK ? "quick" : FAST ? "fast" : "full"}）===\n`
 probeDatabases();
 await probeChannels();
 probeLogs();
+probeApplyLog();
 await probeReleaseAssets();
 if (FAST || FULL) probeUnusedDeps();
 if (FAST || FULL) probeGates(["contract", "smoke", "sync", "plugin"]);
