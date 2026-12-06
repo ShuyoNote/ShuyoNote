@@ -21,6 +21,13 @@ pnpm health:fast       # 再加 68 条默认门禁（约 3 分钟）
 pnpm health:full       # 再加 browser + mobile（约 30 分钟；周体检用，需要 dev server + Chromium）
 ```
 
+**--full 的前置条件**（不满足时它会是「环境不具备」，⛔ 不是通过）：
+
+`	ext
+① 先起 dev server：pnpm dev（127.0.0.1:1420）；若用 pnpm dev:web（:5173）请显式 APP_URL=http://127.0.0.1:5173
+② App 要开着（旅程那一层靠 MCP 通道；App 没开时该层直接报「环境不具备」而不是六条红）
+`
+
 **四层各自回答什么：**
 
 | 层 | 查什么 | 怎么判 |
