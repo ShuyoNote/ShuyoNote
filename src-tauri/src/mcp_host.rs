@@ -192,22 +192,26 @@ pub(crate) fn handle_external_call_with(
             crate::cap_limits::MCP_CALLS_PER_MIN_SOFT
         );
     }
+    // 先算这次外部写会不会等确认：审计在派发里就落，晚一步补 `awaiting_confirm` 也补不回去。
+    let auto = auto_write && !needs_confirmation(method);
     // ① 跑这次调用，并把**它产出的草稿**收上来 ✓（外部路以前没人取 ⇒ 静默丢掉 ✗）
     let (out, drafts) = plugins::with_fresh_drafts(|| {
         plugins::with_external_caller(session_id, granted, || {
-            // ⭐ 2026-10-08：**装「当前空间」** ✓ —— 缺这一步，`with_read_conn` 必然回
-            //   `space_unknown: 无法确定当前空间，数据能力不可用` ✗，7 条只读工具**全都用不了** ✗。
-            //   现场、真因与口径写在 `plugins::with_active_space` 的注释里 ✓（owner 让我演示时撞出来的 ✓）。
-            plugins::with_active_space(|| {
-                // ⭐ 2026-10-17：检索结果**自带范围**（`with_search_scope`）✓。
-                //   放在这个闭包里做，是因为范围快照读的**必须**是这次调用用的那个空间 ✓
-                //   （出了闭包 `read_space` 就恢复了 ⇒ 再读会得到 `space_unknown` ✗）。
-                with_search_scope(
-                    method,
-                    args_json,
-                    search_want,
-                    plugins::dispatch_capability(method, &dispatch_args),
-                )
+            plugins::with_audit_pending(!auto, || {
+                // ⭐ 2026-10-08：**装「当前空间」** ✓ —— 缺这一步，`with_read_conn` 必然回
+                //   `space_unknown: 无法确定当前空间，数据能力不可用` ✗，7 条只读工具**全都用不了** ✗。
+                //   现场、真因与口径写在 `plugins::with_active_space` 的注释里 ✓（owner 让我演示时撞出来的 ✓）。
+                plugins::with_active_space(|| {
+                    // ⭐ 2026-10-17：检索结果**自带范围**（`with_search_scope`）✓。
+                    //   放在这个闭包里做，是因为范围快照读的**必须**是这次调用用的那个空间 ✓
+                    //   （出了闭包 `read_space` 就恢复了 ⇒ 再读会得到 `space_unknown` ✗）。
+                    with_search_scope(
+                        method,
+                        args_json,
+                        search_want,
+                        plugins::dispatch_capability(method, &dispatch_args),
+                    )
+                })
             })
         })
     });
@@ -224,8 +228,7 @@ pub(crate) fn handle_external_call_with(
     // ② 交出去 ✓；③ 回给 agent 的话**如实**（是「待确认」就不许说成「已写入」✗）
     let source = format!("external:{session_id}");
     // ⭐ 2026-10-18：**覆盖式写永远要人确认**（见 [`needs_confirmation`]）——
-    //   「免确认」档只对**加法式**写生效 ✓。
-    let auto = auto_write && !needs_confirmation(method);
+    //   「免确认」档只对**加法式**写生效 ✓（`auto` 已在派发前算好，供审计用同一档）。
     let delivered = deliver_drafts(&source, auto, &drafts);
     let summaries: Vec<String> = drafts.iter().map(|d| d.summary.clone()).collect();
     let out_json =
@@ -1431,6 +1434,10 @@ mod w3_draft_tests {
             .collect();
         assert_eq!(rows.len(), 1, "写请求也要留痕 ✓（拿到 {} 条）", rows.len());
         assert!(rows[0].ok, "这次调用本身是成功的（草稿生成了 ✓）");
+        assert!(
+            rows[0].pending,
+            "待确认的草稿必须在审计里标 pending ✓（否则 audit.tail 会把“等确认”读成“已完成”✗）"
+        );
         assert_eq!(rows[0].capability, "pages.create");
         let _ = std::fs::remove_dir_all(&dir);
     }

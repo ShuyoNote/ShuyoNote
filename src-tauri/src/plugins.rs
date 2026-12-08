@@ -494,6 +494,17 @@ pub struct PluginAuditEntry {
     /// 用户据此判断要不要禁用它，作者据此判断自己是不是写得太肥。读不到读数时是 `None`。
     #[serde(default)]
     pub peak_rss_bytes: Option<u64>,
+    /// 这次调用**只生成了草稿、还在等用户确认**（`awaiting_confirm:true`）。
+    ///
+    /// `ok` 回答的是"能力调用本身有没有成功"（草稿确实生成了 ✓），不是"数据已经落库"；
+    /// 两者混在一起会让 `audit.tail` 把待确认写成已完成。该字段只在为真时出现，
+    /// 老账本（没有这个键）一律读作 `false`。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pending: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// 审计环形缓冲容量。内存里留最近这些，足够复盘一次会话里的行为。
@@ -569,6 +580,7 @@ fn push_run_audit(
         error_code,
         space_id: None,
         peak_rss_bytes,
+        pending: false,
     });
     if let Some(last) = q.back() {
         persist_audit_line(last);
@@ -615,6 +627,17 @@ fn idempotent_remember(key: &str, out: &str) {
 thread_local! {
   /// 本次调用要记进审计的空间（跨空间写时 = 目标空间；其它 = None）。
   static AUDIT_SPACE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+  /// 本次外部调用**会不会等用户确认**（由 `mcp_host` 在派发前按免确认档算好）。
+  static AUDIT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 给这次外部调用标注「草稿要等用户确认」——审计据此写 `pending`，
+/// 而不是等 `mcp_host` 补上 `awaiting_confirm`（那时审计已经落过一条了）。
+pub(crate) fn with_audit_pending<T>(pending: bool, f: impl FnOnce() -> T) -> T {
+    let prev = AUDIT_PENDING.with(|p| p.replace(pending));
+    let out = f();
+    AUDIT_PENDING.with(|p| p.set(prev));
+    out
 }
 
 /// ⭐ M2c：`package.import` 复用**现有插件审计环**（audit.tail 同一账本），不新造表。
@@ -640,6 +663,19 @@ fn push_audit(
     ok: bool,
     error_code: Option<String>,
 ) {
+    push_audit_state(source, plugin_id, capability, scope, ok, error_code, false);
+}
+
+/// 同 [`push_audit`]，额外标明这次只是**待确认的草稿**（`pending=true`）。
+fn push_audit_state(
+    source: &str,
+    plugin_id: &str,
+    capability: &str,
+    scope: &str,
+    ok: bool,
+    error_code: Option<String>,
+    pending: bool,
+) {
     let space_id = AUDIT_SPACE.with(|s| s.borrow().clone());
     let mut q = PLUGIN_AUDIT.lock().unwrap_or_else(|e| e.into_inner());
     if q.len() >= PLUGIN_AUDIT_CAPACITY {
@@ -656,6 +692,7 @@ fn push_audit(
         error_code,
         space_id,
         peak_rss_bytes: None,
+        pending,
     });
     if let Some(last) = q.back() {
         persist_audit_line(last);
@@ -2545,6 +2582,18 @@ fn cap_files_export(file_name: &str, content: &str) -> CapResult {
 fn cap_files_list(page_id: Option<&str>, space_id: Option<&str>) -> CapResult {
     let target = target_page_or_current(page_id)?;
     with_conn_for_space(space_id, |c| {
+        // ⭐ 与 files.stat / pages.get 同口径：页面不存在就是 not_found，而不是"这一页没有附件"。
+        // 后者会让调用方把"页 id 写错了"读成"干净的空页"。
+        let exists: i64 = c
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pages WHERE id = ?1 AND deleted_at IS NULL)",
+                params![target],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("db_error: {e}"))?;
+        if exists == 0 {
+            return Err(format!("not_found: 页面 {target} 不存在或已删除"));
+        }
         // 只给元数据，**不给字节**——读文件内容是另一个（更高风险的）能力。
         let mut stmt = c
             .prepare("SELECT id, name, mime, size FROM attachments WHERE page_id = ?1 ORDER BY created_at DESC")
@@ -5367,13 +5416,17 @@ pub fn mcp_recent_audit(
         .into_iter()
         .filter(|e| !only_writes || is_write(&e.capability))
         .map(|e| {
-            serde_json::json!({
+            let mut row = serde_json::json!({
                 "at": e.at_ms,
                 "tool": e.capability,
                 "capabilityId": e.capability,
                 "ok": e.ok,
                 "code": e.error_code,
-            })
+            });
+            if e.pending {
+                row["pending"] = serde_json::json!(true);
+            }
+            row
         })
         .collect();
     let start = rows.len().saturating_sub(limit);
@@ -5414,13 +5467,17 @@ fn cap_audit_tail(limit: i64, only_writes: bool) -> CapResult {
         .collect::<Vec<_>>()
         .into_iter()
         .map(|e| {
-            serde_json::json!({
+            let mut row = serde_json::json!({
                 "at": e.at_ms,
                 "tool": e.capability,
                 "capabilityId": e.capability,
                 "ok": e.ok,
                 "code": e.error_code,
-            })
+            });
+            if e.pending {
+                row["pending"] = serde_json::json!(true);
+            }
+            row
         })
         .collect();
     let start = rows.len().saturating_sub(limit);
@@ -6668,7 +6725,11 @@ pub(crate) fn dispatch_capability(method: &str, args_json: &str) -> Result<Strin
             }
             // dryRun：不产生草稿（各 cap 自己保证）＋ **审计不加**（P2 判据 4）
             if !dry_run {
-                push_audit(&source, &plugin_id, method, cap.scope, true, None);
+                // 写能力可能只产出**待确认草稿**（`awaiting_confirm:true`）：调用成功 ≠ 已落库。
+                // 审计把这两件事分开记，否则 `audit.tail` 会把待确认写成已完成。
+                let pending = v.get("drafted").and_then(|x| x.as_bool()) == Some(true)
+                    && AUDIT_PENDING.with(|p| p.get());
+                push_audit_state(&source, &plugin_id, method, cap.scope, true, None, pending);
             }
             let text = serde_json::to_string(&v).map_err(|e| e.to_string())?;
             if !dry_run {
@@ -12946,6 +13007,12 @@ register({ id: "s.run", title: "结构化", run: function () {
         assert_eq!(files[0]["name"], "周报.pdf");
         assert_eq!(files[0]["size"], 1024);
         assert!(files[0].get("content").is_none(), "只能给元数据，不给字节");
+        // 页面不存在 ⇒ not_found（与 files.stat / pages.get 同口径；⛔ 不返回空数组）
+        let missing = call(&st, "files.list", r#"{"pageId":"nope"}"#);
+        assert!(
+            missing.is_err(),
+            "不存在的页面必须是 not_found，而不是「这一页没有附件」：{missing:?}"
+        );
 
         // ---- files.search（块级检索，只读）----
         // ① 该空间**还没有块** ⇒ **空数组**，不是报错（0 行与"缺表"走的是同一条路；
