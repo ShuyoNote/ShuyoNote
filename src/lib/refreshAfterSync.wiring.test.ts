@@ -59,8 +59,13 @@ describe("同步收口 ⇒ 当前打开的页要重读（接线判据）", () =>
     const helperAt = app.indexOf("function refreshAfterBackgroundApply");
     expect(helperAt, "缺统一刷新路径 refreshAfterBackgroundApply").toBeGreaterThan(-1);
     const helper = app.slice(helperAt, helperAt + 600);
-    expect(helper, "刷新路径没重读当前页").toContain("refreshCurrent()");
-    expect(helper, "没做「正在打字」节流 ⇒ 会在用户打字时重挂编辑器").toContain("isLocalEditRecent()");
+    // ⭐ 2026-12-13：当前页刷新改成 DeferredRefresh —— 正在打字时不再"跳过这一拍就永远错过"，
+    //   而是等空闲后补刷。判据换对象但仍要求三件：请求刷新、打字节流、真的 refreshCurrent。
+    expect(helper, "刷新路径没请求当前页刷新").toContain("deferredCurrentPageRefresh.request()");
+    expect(app, "刷新器没接 refreshCurrent").toContain("useNotes.getState().refreshCurrent()");
+    expect(app, "刷新器没接「正在打字」节流 ⇒ 会在用户打字时重挂编辑器").toContain(
+      "isEditing: () => isLocalEditRecent()",
+    );
   });
 
   // ⭐ 2026-10-28（owner 报「同步后空间列表没有自动刷新」）：**空间清单也要有人重读** ✗ ——

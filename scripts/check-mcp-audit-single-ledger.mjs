@@ -70,8 +70,10 @@ export function judge({ plugins, host }) {
   const body = bodyOf(plugins, "dispatch_capability");
   if (body === null) fail("`" + REL.plugins + "` 里找不到 `fn dispatch_capability` ⇒ 判据没对象（不算通过 ✗）");
   else {
-    const hasTrue = /push_audit\([^)]*,\s*true\s*[,)]/.test(body);
-    const hasFalse = /push_audit\([^)]*,\s*false\s*[,)]/.test(body);
+    // ⭐ 2026-12-13：成功路现在可能走 `push_audit_state(…, true, …)`（要带 pending 标记），
+    //   判据只看“成功有没有留痕”，不该把合法的 pending 入口误判成“没留痕”。
+    const hasTrue = /push_audit(?:_state)?\([^)]*,\s*true\s*[,)]/.test(body);
+    const hasFalse = /push_audit(?:_state)?\([^)]*,\s*false\s*[,)]/.test(body);
     if (!/push_audit\s*\(/.test(body)) fail("`dispatch_capability` 里**一次都没调用** `push_audit` ⇒ 能力调用**不进审计** ✗");
     else if (!hasTrue) fail("`dispatch_capability` 里没有**成功路**留痕（`push_audit(…, true, …)`）✗");
     else if (!hasFalse) fail("`dispatch_capability` 里没有**失败路**留痕（`push_audit(…, false, …)`）✗ —— 被拒的调用恰恰最该留痕 ✓");
@@ -167,6 +169,7 @@ if (argv.includes("--self-test")) {
     const cases = [
       ["正例（LF）", () => put(OK, null), 0],
       ["正例（**CRLF** —— 上轮那个坑的回归 ✓）", () => put(OK.split("\n").join("\r\n"), null), 0],
+      ["正例（成功路走 `push_audit_state(..., true, ...)` ＋ pending）", () => put(OK.replace('    push_audit(plugin_id, "plugin", true);', '    push_audit_state(plugin_id, "plugin", true, None);'), null), 0],
       ["变异①（成功路不留痕）", () => put(OK.replace('    push_audit(plugin_id, "plugin", true);\n', ""), null), 1],
       ["变异②（失败路不留痕）", () => put(OK.replace('    push_audit(plugin_id, "plugin", false);\n', ""), null), 1],
       ["变异③（审计推送进**别的**队列 ⇒ 第二本账）", () => put(OK + strayPush, null), 1],

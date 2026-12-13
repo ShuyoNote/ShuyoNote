@@ -24,8 +24,11 @@ describe("App · sync-core-round 监听", () => {
       app.indexOf("/**\n * 跑一轮自动同步")
     );
     expect(helper).toContain("useNotes.getState().loadPages()");
-    expect(helper).toContain("isLocalEditRecent()");
-    expect(helper).toContain("refreshCurrent()");
+    // ⭐ 2026-12-13：当前页刷新改走 DeferredRefresh（编辑中挂起、空闲后补刷）；
+    //   判据换对象，但仍要求“节流”与“真的 refreshCurrent”两件都在。
+    expect(helper).toContain("deferredCurrentPageRefresh.request()");
+    expect(app).toContain("isEditing: () => isLocalEditRecent()");
+    expect(app).toContain("refreshCurrent()");
     expect(helper).not.toContain("toast");
     const core = app.slice(app.indexOf('"sync-core-round"'), app.indexOf('"spaces-changed"'));
     expect(core).not.toContain("toast(");

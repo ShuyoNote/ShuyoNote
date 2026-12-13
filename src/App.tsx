@@ -109,6 +109,7 @@ import { useNotes } from "./store/notes";
 import { useSpaceStore } from "./store/space";
 import { shouldDropPendingSave } from "./lib/pendingSave";
 import { isLocalEditRecent, markLocalEdit } from "./lib/editIdle";
+import { DeferredRefresh } from "./lib/deferredRefresh";
 import { usePlugins } from "./store/plugins";
 import { emitHostEvent } from "./lib/pluginEvents";
 import { applyThemeTokens, resolveTheme } from "./lib/pluginTheme";
@@ -321,9 +322,22 @@ let syncLastRunAtMs: number | null = null;
  * · 正在打字时**不**刷新当前页（`isLocalEditRecent` 与自动同步那一轮同一把尺）。
  * ⚠️ 不弹 toast、不新增同步路、不写任何东西。
  */
+/**
+ * ⭐ 2026-12-13（真机：远端内容已落库，但当前页停在旧 doc）：
+ * 原来这里在"正在打字"时**只跳过这一拍**，没有重试 ⇒ 下一个事件可能几分钟后才来，
+ * 用户看到的就是"同步了但不刷新"。现在交给 DeferredRefresh：编辑中记 pending，
+ * 空闲后自动补刷一次（多次事件合并）。
+ */
+const deferredCurrentPageRefresh = new DeferredRefresh({
+  isEditing: () => isLocalEditRecent(),
+  refresh: () => {
+    void useNotes.getState().refreshCurrent();
+  },
+});
+
 function refreshAfterBackgroundApply(): void {
   void useNotes.getState().loadPages();
-  if (!isLocalEditRecent()) void useNotes.getState().refreshCurrent();
+  deferredCurrentPageRefresh.request();
 }
 
 /**
@@ -373,9 +387,9 @@ async function runAutoSyncRound(): Promise<void> {
     // ⭐ 2026-10-24（owner 报「同步了没有自动刷新页面」）：这一轮**真的换到了东西** ⇒
     //   当前打开的页也要重读（`loadPages()` 只换列表；见 `notes.refreshCurrent`）。
     //   ⚠️ 正在打字时跳过：重挂编辑器会把你还没落库的那几百毫秒换掉（`lib/editIdle.ts`）。
-    if (!empty && !isLocalEditRecent()) {
-      await useNotes.getState().refreshCurrent();
-    }
+    // 远端真的换到了东西 ⇒ 当前页也要重读；正在打字时 DeferredRefresh 会等空闲后补刷，
+    // 而不是像旧实现那样"跳过这一拍就永远错过"。
+    if (!empty) deferredCurrentPageRefresh.request();
     syncLastRunAtMs = Date.now();
   } catch (e) {
     // ③ 自动同步失败静默（下次再试），**但留痕**（完全静默的话"改了没传上去"查不到因果）。
@@ -537,6 +551,22 @@ function NoteEditor({ pageId }: { pageId: string }) {
         unlisten = u;
       });
     return () => unlisten?.();
+  }, []);
+
+  // ⭐ 2026-12-13：事件可能发生在窗口不可见/失焦时，前端不一定收到（Rust emit 仍会发，
+  //   但 WebView 可能被节流）。回前台/重新聚焦时补一次"列表＋当前页"刷新；
+  //   刷新同样走 DeferredRefresh，不会在正在打字时抢编辑器。
+  useEffect(() => {
+    const onWake = () => {
+      if (document.visibilityState === "visible") refreshAfterBackgroundApply();
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+      deferredCurrentPageRefresh.cancel();
+    };
   }, []);
 
   // ⭐ 2026-10-28（owner 报「同步后空间列表没有自动刷新」）：**新空间要重读侧栏** ✗ ——
