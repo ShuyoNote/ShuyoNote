@@ -43,6 +43,11 @@ export function pageText(page: { content_text?: unknown } | null | undefined): s
   return typeof page?.content_text === "string" ? page.content_text : "";
 }
 
+/** 从内存页对象取**落盘正文 JSON**（与 [`pageText`] 同一层收口；⛔ 组件不许直接点字段名）。 */
+export function pageJson(page: { content_json?: unknown } | null | undefined): string {
+  return typeof page?.content_json === "string" ? page.content_json : "";
+}
+
 /** 批量读出来的行：多一个 `id`（读单页时 id 是入参，不必回传）。 */
 export interface ContentRow extends DocContent {
   id: string;

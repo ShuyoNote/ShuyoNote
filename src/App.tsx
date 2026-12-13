@@ -110,6 +110,8 @@ import { useSpaceStore } from "./store/space";
 import { shouldDropPendingSave } from "./lib/pendingSave";
 import { isLocalEditRecent, markLocalEdit } from "./lib/editIdle";
 import { DeferredRefresh } from "./lib/deferredRefresh";
+import { shouldDropStaleSave } from "./lib/staleSaveGuard";
+import { pageJson } from "./lib/docContent";
 import { usePlugins } from "./store/plugins";
 import { emitHostEvent } from "./lib/pluginEvents";
 import { applyThemeTokens, resolveTheme } from "./lib/pluginTheme";
@@ -569,6 +571,16 @@ function NoteEditor({ pageId }: { pageId: string }) {
     };
   }, []);
 
+  // ⭐ 2026-12-13：**兜底看门** —— 事件可能丢（WebView 节流、Rust emit 在挂载前、或某条路没发），
+  //   只靠事件就会留下"库里已经变了、编辑器还停在旧 doc"的窗口。每 3s 只在**窗口可见**时
+  //   轻量地 refreshCurrent（不编辑时）；内容没变 `refreshCurrent` 会自己 no-op。
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") deferredCurrentPageRefresh.request();
+    }, 3_000);
+    return () => clearInterval(timer);
+  }, []);
+
   // ⭐ 2026-10-28（owner 报「同步后空间列表没有自动刷新」）：**新空间要重读侧栏** ✗ ——
   //   Rust 的自动建空间发生在 `round` **之前**，所以 `mesh-applied` 那一批页里没有它
   //   （那条监听只刷页列表/当前页）⇒ 侧栏一直停在旧清单，要切空间/重启才看见新空间 ✓。
@@ -627,24 +639,6 @@ function NoteEditor({ pageId }: { pageId: string }) {
               content_text: payload.content_text,
             });
           },
-          // 测试钩子 update-page：跨机 E2E 的 peer 写入 —— 直接走产品保存路径，
-          // 不走 MCP 草稿确认（避免测试被“确认这次改动”弹窗卡住）。
-          updatePageWithText: async (pageId, text) => {
-            const { markdownToPageContent } = await import("./lib/mdPreview");
-            const payload = markdownToPageContent(text);
-            if (!payload) throw new Error("这段文本转不成页面内容");
-            await api.savePage({
-              id: pageId,
-              content_json: payload.content_json,
-              content_text: payload.content_text,
-              invalidate_crdt: true,
-            });
-            await useNotes.getState().loadPages();
-            if (useNotes.getState().currentId === pageId) {
-              await useNotes.getState().refreshCurrent();
-            }
-            return pageId;
-          },
           // 测试钩子 http-probe：让 **Rust 侧**发一次真实 HTTPS（走 reqwest），
           // 用来验 Android 上系统证书库那条路通不通（见 docs/MOBILE.md §2.4）。
           //
@@ -686,6 +680,11 @@ function NoteEditor({ pageId }: { pageId: string }) {
     pageId: string;
     patch: { title?: string; content_json?: string; content_text?: string };
   } | null>(null);
+  // 编辑器最近一次加载/刷新时看到的那份 base（用来判断"库里已经被远端换过"）。
+  const loadedBaseRef = useRef<{ pageId: string; json: string }>({ pageId: "", json: "" });
+  useEffect(() => {
+    loadedBaseRef.current = { pageId, json: pageJson(current) };
+  }, [pageId, current]);
 
   /**
    * 把 pending 的那一次保存**立刻落库**（不等 600ms 去抖）。
@@ -725,6 +724,32 @@ function NoteEditor({ pageId }: { pageId: string }) {
     }
     if (!p) return;
     try {
+      // ⭐ 2026-12-13：落库前最后一道闸 —— 如果库里已被远端换过、而这次 pending 又确实
+      //   改过内容，就不能用旧编辑器那份整页覆盖。丢弃这次 pending、刷新远端（用户可重做）。
+      if (p.patch && pageJson(p.patch) !== "") {
+        const fresh = await api.getPage(p.pageId).catch(() => null);
+        const base = loadedBaseRef.current;
+        if (
+          fresh &&
+          shouldDropStaleSave({
+            base: base.pageId === p.pageId ? base.json : "",
+            db: pageJson(fresh),
+            pending: pageJson(p.patch),
+          })
+        ) {
+          pendingSaveRef.current = null;
+          if (debounceRef.current) {
+            window.clearTimeout(debounceRef.current);
+            debounceRef.current = null;
+          }
+          if (useNotes.getState().currentId === p.pageId) {
+            await useNotes.getState().refreshCurrent();
+          }
+          toast("远端已更新，这次本地未保存的修改没有覆盖它", "info");
+          setSaved(true);
+          return;
+        }
+      }
       const updated = await api.savePage({ id: p.pageId, ...p.patch });
       updateCurrent(updated);
       setSaved(true);
