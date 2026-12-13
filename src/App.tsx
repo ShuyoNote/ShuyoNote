@@ -627,6 +627,24 @@ function NoteEditor({ pageId }: { pageId: string }) {
               content_text: payload.content_text,
             });
           },
+          // 测试钩子 update-page：跨机 E2E 的 peer 写入 —— 直接走产品保存路径，
+          // 不走 MCP 草稿确认（避免测试被“确认这次改动”弹窗卡住）。
+          updatePageWithText: async (pageId, text) => {
+            const { markdownToPageContent } = await import("./lib/mdPreview");
+            const payload = markdownToPageContent(text);
+            if (!payload) throw new Error("这段文本转不成页面内容");
+            await api.savePage({
+              id: pageId,
+              content_json: payload.content_json,
+              content_text: payload.content_text,
+              invalidate_crdt: true,
+            });
+            await useNotes.getState().loadPages();
+            if (useNotes.getState().currentId === pageId) {
+              await useNotes.getState().refreshCurrent();
+            }
+            return pageId;
+          },
           // 测试钩子 http-probe：让 **Rust 侧**发一次真实 HTTPS（走 reqwest），
           // 用来验 Android 上系统证书库那条路通不通（见 docs/MOBILE.md §2.4）。
           //

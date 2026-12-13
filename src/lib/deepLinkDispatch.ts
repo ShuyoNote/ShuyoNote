@@ -48,6 +48,8 @@ export interface DeepLinkDeps {
   ) => Promise<unknown> | unknown;
   /** **测试钩子**用：建一页并写入文本（用来验"写进去的东西杀进程重启后还在"）。 */
   createPageWithText?: (text: string) => Promise<unknown> | unknown;
+  /** **测试钩子**用：把已有页整页替换为文本（跨机 E2E 的 peer 写入，直接走产品保存路径）。 */
+  updatePageWithText?: (pageId: string, text: string) => Promise<unknown> | unknown;
   /**
    * **测试钩子**用：让 **Rust 侧**发一次真实 HTTPS 请求（走 reqwest）。
    *
@@ -128,6 +130,21 @@ async function runTestHook(
         deps.notify(`测试钩子 new-page 完成：${typeof r === "string" ? r : JSON.stringify(r)}`);
         return;
       }
+      case "update-page": {
+        const pageId = (action.params.page ?? "").trim();
+        const text = action.params.text ?? "";
+        if (!pageId || !text) {
+          deps.notify("测试钩子 update-page：要同时给 page=<页id> 与 text=<文本>");
+          return;
+        }
+        if (!deps.updatePageWithText) {
+          deps.notify("测试钩子 update-page：宿主没接这个依赖");
+          return;
+        }
+        await deps.updatePageWithText(pageId, text);
+        deps.notify(`测试钩子 update-page 完成：${pageId}`);
+        return;
+      }
       case "http-probe": {
         // 用途：验 Android 上 Rust 侧 HTTPS 通不通（证书校验器有没有装上）。
         // 必须真的走网络才有意义——这里刻意不做任何本地短路。
@@ -181,7 +198,7 @@ async function runTestHook(
         return;
       }
       default:
-        deps.notify(`不认识的测试钩子「${action.hook}」（有：run-plugin / new-page / http-probe / list-pages / pick-file）`);
+        deps.notify(`不认识的测试钩子「${action.hook}」（有：run-plugin / new-page / update-page / http-probe / list-pages / pick-file）`);
     }
   } catch (e) {
     deps.notify(`测试钩子失败：${e instanceof Error ? e.message : String(e)}`);

@@ -10,6 +10,7 @@ type Deps = {
   /** 测试钩子用（真机自动化）；正式构建里用不到。 */
   runPluginCommand?: (pluginId: string, commandId: string, argsJson: string | null) => unknown;
   createPageWithText?: (text: string) => unknown;
+  updatePageWithText?: (pageId: string, text: string) => unknown;
   httpProbe?: (url: string) => string | Promise<string>;
   listPages?: () => unknown;
   openFileDialog?: () => string[];
@@ -184,6 +185,17 @@ describe("测试钩子 —— 只在 VITE_TEST_HOOKS=1 的构建里生效（真�
     const d = deps({ listPages: vi.fn(async () => null) });
     await createDeepLinkHandler(d)("shuyonote://test/list-pages");
     expect(d.notify).toHaveBeenCalledWith(expect.stringContaining("共 0 页"));
+  });
+
+  it("update-page：跨机 E2E 的 peer 写入走产品保存路径（不经过 MCP 确认弹窗）", async () => {
+    vi.stubEnv("VITE_TEST_HOOKS", "1");
+    const updatePageWithText = vi.fn(async () => "page-1");
+    const d = deps({ updatePageWithText });
+    await createDeepLinkHandler(d)(
+      "shuyonote://test/update-page?page=page-1&text=" + encodeURIComponent("AUTOTEST-WIN-1201"),
+    );
+    expect(updatePageWithText).toHaveBeenCalledWith("page-1", "AUTOTEST-WIN-1201");
+    expect(d.notify).toHaveBeenCalledWith(expect.stringContaining("update-page 完成"));
   });
 
   it("http-probe：缺 url 时明说，不去发请求", async () => {
