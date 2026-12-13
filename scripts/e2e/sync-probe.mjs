@@ -36,6 +36,7 @@ function argsOf(argv) {
   return out;
 }
 const A = argsOf(process.argv.slice(2));
+const SPACE = A.space ? { spaceId: A.space } : {};
 
 function mcpConfig() {
   const dir = A["mcp-dir"] ?? DEFAULT_MCP;
@@ -68,7 +69,7 @@ async function waitPage(id, pred, ms = 8000) {
   let last = null;
   while (Date.now() < end) {
     try {
-      const p = await call("pages.get", { id, includeAnchors: false });
+      const p = await call("pages.get", { id, includeAnchors: false, ...SPACE });
       last = p;
       if (pred(p)) return p;
     } catch (e) { last = String(e); }
@@ -92,12 +93,12 @@ async function findPageByTitle(title, ms = 8000) {
 async function main() {
   const cmd = (A._[0] ?? "list").toLowerCase();
   if (cmd === "list") {
-    const rows = await call("pages.list", { limit: Number(A.limit ?? 30) });
+    const rows = await call("pages.list", { limit: Number(A.limit ?? 30), ...SPACE });
     console.log(JSON.stringify(rows, null, 2));
     return;
   }
   if (cmd === "get") {
-    const p = await call("pages.get", { id: A.page, includeAnchors: false });
+    const p = await call("pages.get", { id: A.page, includeAnchors: false, ...SPACE });
     console.log(JSON.stringify(p, null, 2));
     return;
   }
@@ -113,7 +114,7 @@ async function main() {
     if (!A.page) throw new Error("update 需要 --page <id>");
     const marker = A.content ?? A.marker;
     if (!marker) throw new Error("update 需要 --content <文本> 或 --marker <文本>");
-    await call("pages.update", { id: A.page, content: marker });
+    await call("pages.update", { id: A.page, content: marker, ...SPACE });
     const p = await waitPage(A.page, (x) => `${x.content_text ?? ""}\n${x.content_json ?? ""}`.includes(marker));
     console.log(JSON.stringify({ id: A.page, verified: true, content: p.content }, null, 2));
     return;
@@ -129,7 +130,7 @@ async function main() {
   }
   if (cmd === "delete") {
     if (!A.page) throw new Error("delete 需要 --page <id>");
-    await call("nodes.delete", { id: A.page });
+    await call("nodes.delete", { id: A.page, ...SPACE });
     console.log(JSON.stringify({ deleted: A.page }, null, 2));
     return;
   }
