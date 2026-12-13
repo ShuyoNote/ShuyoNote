@@ -119,6 +119,16 @@ async function main() {
     console.log(JSON.stringify({ id: A.page, verified: true, content: p.content }, null, 2));
     return;
   }
+  if (cmd === "append") {
+    if (!A.page) throw new Error("append 需要 --page <id>");
+    const marker = A.content ?? A.marker;
+    if (!marker) throw new Error("append 需要 --content <文本> 或 --marker <文本>");
+    // 加法写入不走 MCP 覆盖确认（needs_confirmation 只拦 pages.update / 删除类）。
+    await call("blocks.append", { pageId: A.page, text: marker, ...SPACE });
+    const p = await waitPage(A.page, (x) => `${x.content_text ?? ""}\n${x.content_json ?? ""}`.includes(marker));
+    console.log(JSON.stringify({ id: A.page, appended: true, verified: true }, null, 2));
+    return;
+  }
   if (cmd === "open") {
     if (!A.page) throw new Error("open 需要 --page <id>");
     const url = `shuyonote://page/${encodeURIComponent(A.page)}`;

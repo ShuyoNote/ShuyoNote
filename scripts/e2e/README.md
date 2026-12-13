@@ -15,9 +15,16 @@
 node scripts/e2e/sync-probe.mjs list
 node scripts/e2e/sync-probe.mjs create --title AUTOTEST-... --content "hello"
 node scripts/e2e/sync-probe.mjs open --page <id>
-node scripts/e2e/sync-probe.mjs update --page <id> --content "AUTOTEST-<side>-<ts>"
+node scripts/e2e/sync-probe.mjs append --page <id> --content "AUTOTEST-<side>-<ts>"
 node scripts/e2e/sync-probe.mjs get --page <id>
 node scripts/e2e/sync-probe.mjs delete --page <id>
+```
+
+## ⚠️ 覆盖写与加法写
+
+```
+· pages.update（整页覆盖）即使开了 allow_write 也**永远弹“确认这次改动”**（2026-11-08 owner 拍板）
+  ⇒ 自主测试用 blocks.append（加法写，不弹确认），不要用 update
 ```
 
 ## 三机协议（driver = Mac，peers = Windows/AMD）
